@@ -21,7 +21,14 @@ export interface LibreInfo {
   languages: LibreLanguage[];
 }
 
-export type EngineType = "ollama" | "libretranslate" | "deepl" | "openai" | "google";
+export interface ZenModel {
+  id: string;
+  name: string;
+  free: boolean;
+  context?: number | null;
+}
+
+export type EngineType = "ollama" | "libretranslate" | "deepl" | "openai" | "opencode" | "google";
 
 /**
  * Maps stable, locale-agnostic error codes emitted by the Rust backend (e.g.
@@ -30,14 +37,45 @@ export type EngineType = "ollama" | "libretranslate" | "deepl" | "openai" | "goo
  * probes — a real translation job failing to reach Ollama mid-batch must show
  * the same friendly message as the Test Connection button.
  */
+/// Errors no amount of retrying fixes, so the rest of a batch is pointless.
+export function isFatalEngineError(message: string): boolean {
+  return (
+    message.startsWith("out_of_memory:") ||
+    message === "connect_failed" ||
+    // A bad Zen key or a chosen-model failure repeats for every file.
+    message.startsWith("opencode_auth:") ||
+    message.startsWith("opencode_model_required:") ||
+    message.startsWith("opencode_rate_limited:")
+  );
+}
+
 export function mapJobErrorMessage(message?: string): string | undefined {
   if (message === "connect_failed") {
     return i18n.global.t("translate.errorOllamaUnreachable");
+  }
+  // The engine could not get GPU memory. Retrying cannot help, so the batch stops and this
+  // message is what the user sees instead of a page of llama.cpp stderr.
+  if (message?.startsWith("out_of_memory:")) {
+    return i18n.global.t("translate.errorOutOfMemory");
   }
   if (message?.startsWith("deepl_unsupported_lang:")) {
     const code = message.substring("deepl_unsupported_lang:".length);
     const langName = englishName(code) ?? code;
     return i18n.global.t("translate.errorDeeplUnsupported", { lang: langName });
+  }
+  // OpenCode Zen failures carry stable prefixes so the wording is localized
+  // here instead of leaking an HTTP body into the job list.
+  if (message?.startsWith("opencode_auth:")) {
+    return i18n.global.t("translate.errorOpencodeAuth");
+  }
+  if (message?.startsWith("opencode_rate_limited:")) {
+    return i18n.global.t("translate.errorOpencodeRateLimited");
+  }
+  if (message?.startsWith("opencode_model_required:")) {
+    return i18n.global.t("translate.errorOpencodeModelRequired");
+  }
+  if (message?.startsWith("opencode_empty:")) {
+    return i18n.global.t("translate.errorOpencodeEmpty");
   }
   return message;
 }
@@ -60,9 +98,21 @@ export const useTranslateStore = defineStore("translate", () => {
   const deeplPro = ref(false);
   const openaiKey = ref("");
   const openaiModel = ref("gpt-4o-mini");
+  const opencodeKey = ref("");
+  const opencodeModel = ref("");
+  const opencodeModels = ref<ZenModel[]>([]);
+  const opencodeDetecting = ref(false);
   const googleApiKey = ref("");
-  const { jobs, addJob, updateJobProgress, completeJob, clearCompleted, cancelJob, pauseJob, resumeJob } =
-    useJobQueue();
+  const {
+    jobs,
+    addJob,
+    updateJobProgress,
+    completeJob,
+    clearCompleted,
+    cancelJob,
+    pauseJob,
+    resumeJob,
+  } = useJobQueue();
   const error = ref<string | null>(null);
   const previewOriginal = ref<string[]>([]);
   const previewTranslated = ref<string[]>([]);
@@ -80,6 +130,8 @@ export const useTranslateStore = defineStore("translate", () => {
       deeplPro.value = cfg.deepl_pro ?? false;
       if (cfg.openai_api_key) openaiKey.value = cfg.openai_api_key;
       if (cfg.openai_model) openaiModel.value = cfg.openai_model;
+      if (cfg.opencode_api_key) opencodeKey.value = cfg.opencode_api_key;
+      if (cfg.opencode_model) opencodeModel.value = cfg.opencode_model;
       if (cfg.google_translate_api_key) googleApiKey.value = cfg.google_translate_api_key;
       hydrating = false;
     },
@@ -87,7 +139,7 @@ export const useTranslateStore = defineStore("translate", () => {
   );
 
   watch(
-    [ollamaHost, libreHost, deeplKey, deeplPro, openaiKey, openaiModel, googleApiKey],
+    [ollamaHost, libreHost, deeplKey, deeplPro, openaiKey, openaiModel, opencodeKey, opencodeModel, googleApiKey],
     async () => {
       if (hydrating || !appStore.config) return;
       appStore.config.ollama_base_url = ollamaHost.value;
@@ -96,6 +148,8 @@ export const useTranslateStore = defineStore("translate", () => {
       appStore.config.deepl_pro = deeplPro.value;
       appStore.config.openai_api_key = openaiKey.value;
       appStore.config.openai_model = openaiModel.value;
+      appStore.config.opencode_api_key = opencodeKey.value;
+      appStore.config.opencode_model = opencodeModel.value;
       appStore.config.google_translate_api_key = googleApiKey.value;
       await appStore.saveConfig();
     }
@@ -141,6 +195,30 @@ export const useTranslateStore = defineStore("translate", () => {
     }
   }
 
+  async function detectOpencodeModels() {
+    error.value = null;
+    opencodeDetecting.value = true;
+    try {
+      const models = await apiInvoke<ZenModel[]>("detect_opencode_models", {
+        apiKey: opencodeKey.value || null,
+      });
+      opencodeModels.value = models;
+      // Keep the saved choice when it still exists; otherwise fall back to the
+      // first free model, so a free model is what a fresh install uses.
+      if (!models.some((model) => model.id === opencodeModel.value)) {
+        opencodeModel.value = models.find((model) => model.free)?.id ?? models[0]?.id ?? "";
+      }
+      return models.length > 0;
+    } catch (e) {
+      opencodeModels.value = [];
+      const msg = e instanceof Error ? e.message : String(e);
+      error.value = `${i18n.global.t("translate.opencodeListFailed")}: ${msg}`;
+      return false;
+    } finally {
+      opencodeDetecting.value = false;
+    }
+  }
+
   async function startTranslation(input: string, output: string) {
     const options: Record<string, unknown> = {
       engine: selectedEngine.value,
@@ -160,6 +238,9 @@ export const useTranslateStore = defineStore("translate", () => {
     } else if (selectedEngine.value === "openai") {
       options.api_key = openaiKey.value;
       options.model = openaiModel.value;
+    } else if (selectedEngine.value === "opencode") {
+      options.api_key = opencodeKey.value;
+      options.model = opencodeModel.value;
     } else if (selectedEngine.value === "google") {
       options.api_key = googleApiKey.value;
     }
@@ -196,6 +277,10 @@ export const useTranslateStore = defineStore("translate", () => {
     deeplPro,
     openaiKey,
     openaiModel,
+    opencodeKey,
+    opencodeModel,
+    opencodeModels,
+    opencodeDetecting,
     googleApiKey,
     error,
     jobs,
@@ -203,6 +288,7 @@ export const useTranslateStore = defineStore("translate", () => {
     previewTranslated,
     detectOllama,
     detectLibreTranslate,
+    detectOpencodeModels,
     startTranslation,
     updateJobProgress,
     completeJob,

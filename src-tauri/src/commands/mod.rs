@@ -9,6 +9,7 @@ pub mod subtitle;
 pub mod subtitle_sources;
 pub mod transcribe;
 pub mod translate;
+pub mod update;
 
 use serde::Serialize;
 use subforge_core::tools::ToolError;

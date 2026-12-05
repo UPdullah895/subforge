@@ -37,6 +37,19 @@ pub struct LibreInfo {
     pub languages: Vec<translate::LibreLanguage>,
 }
 
+/// The OpenCode Zen catalog, read live. Keys are never returned; the list is
+/// public, so the picker works before a key is saved.
+#[tauri::command]
+pub async fn detect_opencode_models(
+    api_key: Option<String>,
+) -> Result<Vec<translate::ZenModel>, String> {
+    let typed = api_key.filter(|key| !key.trim().is_empty());
+    let key = typed.or_else(|| AppConfig::load().opencode_api_key);
+    translate::detect_opencode_models(key.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn detect_libretranslate(host: Option<String>) -> Result<LibreInfo, String> {
     let host = host.unwrap_or_else(|| "http://localhost:5000".to_string());
@@ -141,6 +154,9 @@ pub async fn translate_subtitles(
         // Process in batches
         let batch_size = match req.engine.as_str() {
             "ollama" | "openai" => 25,
+            // Free Zen models are slower and rate-limited; smaller batches keep
+            // one bad request from wasting a whole screen of cues.
+            "opencode" => 20,
             _ => 10,
         };
 
@@ -233,6 +249,18 @@ pub async fn translate_subtitles(
                         .clone()
                         .unwrap_or_else(|| "gpt-4o-mini".to_string());
                     translate::translate_openai(
+                        &key,
+                        &model,
+                        chunk,
+                        &req.source_lang,
+                        &req.target_lang,
+                    )
+                    .await
+                }
+                "opencode" => {
+                    let key = req.api_key.clone().unwrap_or_default();
+                    let model = req.model.clone().unwrap_or_default();
+                    translate::translate_opencode(
                         &key,
                         &model,
                         chunk,
@@ -560,6 +588,9 @@ pub async fn run_translation_pipeline(
         let mut translated: Vec<String> = Vec::with_capacity(total);
         let batch_size = match req.engine.as_str() {
             "ollama" | "openai" => 25,
+            // Free Zen models are slower and rate-limited; smaller batches keep
+            // one bad request from wasting a whole screen of cues.
+            "opencode" => 20,
             _ => 10,
         };
 
@@ -646,6 +677,18 @@ pub async fn run_translation_pipeline(
                         .clone()
                         .unwrap_or_else(|| "gpt-4o-mini".to_string());
                     translate::translate_openai(
+                        &key,
+                        &model,
+                        chunk,
+                        &req.source_lang,
+                        &req.target_lang,
+                    )
+                    .await
+                }
+                "opencode" => {
+                    let key = req.api_key.clone().unwrap_or_default();
+                    let model = req.model.clone().unwrap_or_default();
+                    translate::translate_opencode(
                         &key,
                         &model,
                         chunk,

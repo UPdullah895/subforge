@@ -12,15 +12,27 @@ import { apiInvoke } from "../api/client";
 import { startAndWait, type JobResult, type StartAndWaitOptions } from "../api/jobs";
 import { useTranscribeStore } from "./transcribeStore";
 
+// jsdom's localStorage throws without a document URL; the only thing this store
+// persists is the dismissed-legacy-note flag, so an in-memory Storage is enough.
+function memoryStorage(): Storage {
+  const data = new Map<string, string>();
+  return {
+    get length() {
+      return data.size;
+    },
+    clear: () => data.clear(),
+    getItem: (key: string) => data.get(key) ?? null,
+    key: (index: number) => Array.from(data.keys())[index] ?? null,
+    removeItem: (key: string) => void data.delete(key),
+    setItem: (key: string, value: string) => void data.set(key, value),
+  } as Storage;
+}
+
 describe("transcribeStore", () => {
   beforeEach(() => {
+    vi.stubGlobal("localStorage", memoryStorage());
     setActivePinia(createPinia());
     vi.clearAllMocks();
-    try {
-      localStorage.clear();
-    } catch {
-      /* no storage in this environment */
-    }
   });
 
   it("downloadModel starts job and tracks progress", async () => {

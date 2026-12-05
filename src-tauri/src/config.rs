@@ -52,6 +52,12 @@ pub struct AppConfig {
     pub deepl_pro: bool,
     pub openai_api_key: Option<String>,
     pub openai_model: Option<String>,
+    /// OpenCode Zen: subscription/API-key access to OpenCode's model catalog,
+    /// including its free models. The model id is remembered between runs.
+    #[serde(default)]
+    pub opencode_api_key: Option<String>,
+    #[serde(default)]
+    pub opencode_model: Option<String>,
     pub google_translate_api_key: Option<String>,
     /// Optional user-supplied Subsource key. Falls back to the key compiled in
     /// at build time (if any).
@@ -88,6 +94,8 @@ impl Default for AppConfig {
             deepl_pro: false,
             openai_api_key: None,
             openai_model: None,
+            opencode_api_key: None,
+            opencode_model: None,
             google_translate_api_key: None,
             subsource_api_key: None,
             ollama_base_url: None,
@@ -138,7 +146,7 @@ impl AppConfig {
     }
 
     /// Every API key field, paired with the keyring entry that owns it.
-    fn secret_slots(&mut self) -> [(SecretId, &mut Option<String>); 5] {
+    fn secret_slots(&mut self) -> [(SecretId, &mut Option<String>); 6] {
         [
             (SecretId::TmdbApiKey, &mut self.tmdb_api_key),
             (SecretId::DeeplApiKey, &mut self.deepl_api_key),
@@ -148,6 +156,7 @@ impl AppConfig {
                 &mut self.google_translate_api_key,
             ),
             (SecretId::SubsourceApiKey, &mut self.subsource_api_key),
+            (SecretId::OpencodeApiKey, &mut self.opencode_api_key),
         ]
     }
 
@@ -159,6 +168,7 @@ impl AppConfig {
             &self.openai_api_key,
             &self.google_translate_api_key,
             &self.subsource_api_key,
+            &self.opencode_api_key,
         ]
         .iter()
         .any(|slot| slot.as_deref().is_some_and(|v| !v.is_empty()))
@@ -435,8 +445,14 @@ mod tests {
 
         assert!(changed);
         let stored = stored.into_inner();
-        assert_eq!(stored.get(&SecretId::TmdbApiKey).map(String::as_str), Some("tmdb-secret"));
-        assert_eq!(stored.get(&SecretId::SubsourceApiKey).map(String::as_str), Some("sub-secret"));
+        assert_eq!(
+            stored.get(&SecretId::TmdbApiKey).map(String::as_str),
+            Some("tmdb-secret")
+        );
+        assert_eq!(
+            stored.get(&SecretId::SubsourceApiKey).map(String::as_str),
+            Some("sub-secret")
+        );
         assert_eq!(cfg.tmdb_api_key, None);
         assert_eq!(cfg.subsource_api_key, None);
         // An empty string is not a secret: it is dropped, not stored.
@@ -468,10 +484,7 @@ mod tests {
             google_translate_api_key: Some("keep-me".into()),
             ..AppConfig::default()
         };
-        cfg.store_secrets_with(
-            |_| None,
-            |_, _| Err("no secret service".into()),
-        );
+        cfg.store_secrets_with(|_| None, |_, _| Err("no secret service".into()));
         // Never lose the only copy of a key.
         assert_eq!(cfg.google_translate_api_key.as_deref(), Some("keep-me"));
     }
@@ -523,5 +536,4 @@ mod tests {
         );
         assert_eq!(writes, 0);
     }
-
 }

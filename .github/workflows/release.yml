@@ -15,14 +15,14 @@ jobs:
       matrix:
         include:
           - platform: ubuntu-22.04
-            args: '--features gpu-vulkan'
+            args: '--features gpu-vulkan --config packaging/tauri.updater.conf.json'
           - platform: windows-latest
-            args: '--features gpu-vulkan'
+            args: '--features gpu-vulkan --config packaging/tauri.updater.conf.json'
           # No gpu-vulkan on macOS: whisper.cpp's Vulkan backend is not available there, the
           # ggml Metal backend is what it uses instead. macos-latest is arm64 (Apple Silicon);
           # Intel Macs build from source.
           - platform: macos-latest
-            args: ''
+            args: '--config packaging/tauri.updater.conf.json'
 
     runs-on: ${{ matrix.platform }}
 
@@ -111,24 +111,43 @@ jobs:
         shell: bash
         run: node scripts/fetch-bundled-tools.mjs ${{ matrix.platform == 'windows-latest' && 'windows-x64' || 'linux-x64' }}
 
+      - name: Check the updater signing key
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set. The matching public key is already in tauri.conf.json; add the private key from docs/updates.md before tagging."
+            exit 1
+          fi
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SUBFORGE_SUBSOURCE_API_KEY: ${{ secrets.SUBFORGE_SUBSOURCE_API_KEY }}
+          # Signs the updater bundles (createUpdaterArtifacts). The matching public
+          # key lives in tauri.conf.json; losing this key means installed copies
+          # can never be updated again, so keep a copy somewhere safe.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: .
           tagName: ${{ github.ref_name }}
           releaseName: SubForge ${{ github.ref_name }}
           releaseBody: |
             ## Install
-            - **Windows:** run the `.msi` or `-setup.exe`.
-            - **Linux:** `.AppImage` (any distro), `.deb` or `.rpm`.
+            - **Windows:** run the `-setup.exe`.
+            - **Linux:** `.AppImage` (any distro, updates itself), `.deb` or `.rpm`.
             - **macOS:** `.dmg` for Apple Silicon; unsigned, so right-click → Open the first time.
 
+            After this version, SubForge offers updates from inside the app: Windows, macOS and the AppImage update in place; deb/rpm/AUR installs open this page.
             The Windows installer and the AppImage include MKVToolNix and FFmpeg; the `.deb` and `.rpm` install them as dependencies.
             See the [README](https://github.com/UPdullah895/subforge#readme) for details.
           releaseDraft: false
           prerelease: false
+          # One complete latest.json is built after every platform has finished;
+          # per-build JSON files would overwrite each other.
+          includeUpdaterJson: false
           args: ${{ matrix.args }}
 
       # Never ship an installer that only runs on AVX-512 CPUs again (v0.3.0 did).
@@ -159,6 +178,23 @@ jobs:
           # plus the checksums and this, so a user can find what they need at a glance.
           tar -C "$RUNNER_TEMP/third-party-sources" -cJf "$RUNNER_TEMP/third-party-sources.tar.xz" .
           gh release upload "$TAG" "$RUNNER_TEMP/third-party-sources.tar.xz" --clobber
+
+  # One complete latest.json for the updater. tauri-action writes one per matrix
+  # leg and the last writer wins, which leaves every other platform without an
+  # update; this runs once, after all builds, and points each platform key at
+  # its own installer and signature.
+  updater-json:
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publish latest.json
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: node scripts/release-latest-json.mjs "$TAG"
 
   # SHA256SUMS.txt over the installers, so a normal user can check a download before
   # running it (`sha256sum -c SHA256SUMS.txt --ignore-missing`). Runs after both matrix

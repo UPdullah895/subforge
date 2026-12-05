@@ -268,11 +268,12 @@
       "merging": "جاري الدمج...",
       "done": "تم",
       "error": "خطأ",
-      "cancelled": "ملغاة"
+      "cancelled": "ملغاة",
+      "skipped": "متجاوَز"
     },
-    "foundOnline": "تم العثور عليها في {source}"
-,
-    "foundOnlineTiming": "تم العثور عليها في {source} — قد يكون التوقيت غير متطابق ({verdict})"
+    "foundOnline": "تم العثور عليها في {source}",
+    "foundOnlineTiming": "تم العثور عليها في {source} — قد يكون التوقيت غير متطابق ({verdict})",
+    "skippedAfterFatal": "لم يبدأ: الملف السابق توقّف بخطأ لا تُجديه إعادة المحاولة."
   },
   "transcribe": {
     "title": "تحويل الكلام إلى نص",
@@ -325,6 +326,7 @@
     "libretranslate": "LibreTranslate",
     "deepl": "DeepL",
     "openai": "OpenAI",
+    "opencode": "OpenCode Zen",
     "google": "ترجمة جوجل",
     "about": "عن {engine}",
     "what": "ما هو",
@@ -342,11 +344,18 @@
     "openaiDesc": "توفر OpenAI نماذج GPT للترجمة عالية الجودة عبر API.",
     "openaiSetup": "احصل على مفتاح API من https://platform.openai.com/api-keys",
     "openaiSecurity": "خدمة سحابية — يتم إرسال الترجمات إلى خوادم OpenAI عبر HTTPS. راجع سياسة استخدام البيانات الخاصة بـ OpenAI.",
+    "opencodeDesc": "OpenCode Zen هي بوابة النماذج من فريق OpenCode. نماذج المحادثة المجانية فيها بتكلفة صفر لكل رمز وتصلح لترجمة الترجمات، وتستخدم مفتاح Zen الخاص بك.",
+    "opencodeSetup": "سجّل الدخول على https://opencode.ai/zen وأنشئ مفتاح API والصقه هنا ثم حدّث قائمة النماذج. النماذج المجانية معلَّمة بكلمة Free، والقائمة تُقرأ مباشرة لأن النماذج المجانية تتغير.",
+    "opencodeSecurity": "خدمة سحابية — تُرسل أسطر الترجمة إلى OpenCode Zen ومزوّد النموذج عبر HTTPS. في الحسابات المجانية قد يُستخدم الإدخال لتحسين خدماتهم، فلا تترجم مادة لا يمكنك مشاركتها.",
     "googleDesc": "توفر خدمة ترجمة جوجل السحابية ترجمة آلية عصبية عبر واجهة برمجية.",
     "googleSetup": "فعّل واجهة Cloud Translation API وأنشئ بيانات اعتماد على https://console.cloud.google.com/apis/credentials",
     "googleSecurity": "خدمة سحابية — يتم إرسال الترجمات إلى خوادم جوجل عبر HTTPS. راجع سياسة استخدام البيانات الخاصة بجوجل.",
     "errorOllamaUnreachable": "تعذر الاتصال بـ Ollama. تأكد إنه شغّال على جهازك (`ollama serve`) وإن العنوان بالإعدادات صحيح.",
     "errorDeeplUnsupported": "DeepL لا يدعم {lang}. اختر لغة أخرى أو مزوداً مختلفاً.",
+    "errorOpencodeAuth": "رفض OpenCode Zen مفتاح API. تحقق من المفتاح في الإعدادات > API والمزوّدون.",
+    "errorOpencodeRateLimited": "النموذج المجاني وصل حدّ الطلبات الآن. انتظر دقيقة أو اختر نموذجاً مجانياً آخر أو نموذجاً مدفوعاً.",
+    "errorOpencodeModelRequired": "اختر نموذج OpenCode Zen قبل الترجمة.",
+    "errorOpencodeEmpty": "أعاد نموذج OpenCode Zen إجابة فارغة. جرّب نموذجاً آخر.",
     "deeplUnsupportedSuffix": "(غير مدعومة في DeepL)",
     "ollamaSection": "Ollama",
     "hostUrl": "رابط المضيف",
@@ -363,6 +372,15 @@
     "proAccount": "حساب Pro (وليس المجاني)",
     "openaiSection": "OpenAI",
     "openaiPlaceholder": "sk-...",
+    "opencodeSection": "OpenCode Zen",
+    "opencodePlaceholder": "مفتاح OpenCode Zen",
+    "opencodeKeyHint": "أنشئ مفتاحاً من opencode.ai/zen. النماذج المجانية تحتاج مفتاحاً أيضاً.",
+    "opencodePickModel": "حدّث القائمة لتحميل النماذج",
+    "opencodeFree": "مجاني",
+    "opencodeRefresh": "تحديث النماذج",
+    "opencodeNoModels": "تعذّرت قراءة قائمة النماذج. تحقق من الاتصال بالإنترنت وأعد المحاولة.",
+    "opencodePrivacy": "النماذج المجانية بتكلفة صفر لكنها قد تستخدم إدخالك لتحسين الخدمة؛ النماذج المدفوعة تتبع سياسة مزوّدها.",
+    "opencodeListFailed": "تعذّر تحميل نماذج OpenCode Zen",
     "googleSection": "ترجمة جوجل",
     "googlePlaceholder": "AIza...",
     "modelName": "النموذج",
@@ -374,7 +392,8 @@
     "activeJobProgress": "جاري الترجمة...",
     "translationJobs": "مهام الترجمة",
     "noSubtitleSelected": "لم يتم تحديد ترجمة",
-    "noSubtitleSelectedDesc": "افتح ملف ترجمة واختر محرك ترجمة للبدء."
+    "noSubtitleSelectedDesc": "افتح ملف ترجمة واختر محرك ترجمة للبدء.",
+    "errorOutOfMemory": "النموذج لم يتّسع في ذاكرة كرت الشاشة. أغلق التطبيقات التي تستخدم الكرت (الألعاب، المتصفح بالفيديو)، أو اختر نموذجًا أصغر، أو شغّل الترجمة على المعالج."
   },
   "settings": {
     "title": "الإعدادات",
@@ -406,7 +425,12 @@
     "mkvpropeditPlaceholder": "مسار إلى mkvpropedit",
     "resetToBundled": "إعادة التعيين إلى المضمّن",
     "executables": "الملفات التنفيذية",
-    "source": { "bundled": "مضمّن", "custom": "مخصص", "system": "النظام", "none": "غير موجود" },
+    "source": {
+      "bundled": "مضمّن",
+      "custom": "مخصص",
+      "system": "النظام",
+      "none": "غير موجود"
+    },
     "ffmpeg": "FFmpeg",
     "ffmpegPlaceholder": "مسار إلى ffmpeg",
     "ffprobe": "FFprobe",
@@ -488,8 +512,7 @@
     "subtitleHint": "أفلت ملفات فيديو لفتحها، أو ملف ترجمة للعمل عليه",
     "audioHint": "أفلت ملف فيديو لعرض مساراته الصوتية",
     "transcribeHint": "أفلت ملفات صوت أو فيديو لنسخها نصيًا",
-    "batchHint": "أفلت مجلدًا لفحصه بحثًا عن ملفات فيديو"
-,
+    "batchHint": "أفلت مجلدًا لفحصه بحثًا عن ملفات فيديو",
     "folderNotSupported": "هذا مجلد. أفلت ملف فيديو هنا، أو استخدم صفحة الدفعة لفحص مجلد.",
     "batchNeedsFolder": "أفلت مجلدًا هنا لفحصه. يمكن فتح ملف فيديو واحد من صفحة الترجمة."
   },
@@ -545,6 +568,19 @@
   "update": {
     "available": "الإصدار {version} من SubForge متاح",
     "open": "تنزيل",
-    "dismiss": "تجاهل هذا الإصدار"
+    "install": "تحديث الآن",
+    "downloading": "جارٍ تنزيل التحديث…",
+    "installing": "جارٍ تثبيت التحديث…",
+    "restartHint": "تم تنزيل التحديث — أعد التشغيل لإكماله",
+    "restartNow": "إعادة التشغيل الآن",
+    "failed": "فشل التحديث: {error}",
+    "dismiss": "تجاهل هذا الإصدار",
+    "settingsTitle": "التحديثات",
+    "settingsDesc": "يتحقق تلقائياً مرة كل يوم. إصدارات ويندوز وmacOS وAppImage تُحدَّث في مكانها، وتثبيتات deb/rpm وAUR تفتح صفحة الإصدارات.",
+    "current": "الإصدار الحالي {version}",
+    "check": "تحقق الآن",
+    "checking": "جارٍ التحقق…",
+    "upToDate": "أنت على أحدث إصدار.",
+    "availableShort": "الإصدار {version} جاهز للتثبيت."
   }
 }

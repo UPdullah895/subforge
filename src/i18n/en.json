@@ -268,11 +268,12 @@
       "merging": "Merging...",
       "done": "Done",
       "error": "Error",
-      "cancelled": "Cancelled"
+      "cancelled": "Cancelled",
+      "skipped": "Skipped"
     },
-    "foundOnline": "Found on {source}"
-,
-    "foundOnlineTiming": "Found on {source} — timing may be off ({verdict})"
+    "foundOnline": "Found on {source}",
+    "foundOnlineTiming": "Found on {source} — timing may be off ({verdict})",
+    "skippedAfterFatal": "Not started: the previous file stopped with an error no retry can fix."
   },
   "transcribe": {
     "title": "Speech to Text",
@@ -325,6 +326,7 @@
     "libretranslate": "LibreTranslate",
     "deepl": "DeepL",
     "openai": "OpenAI",
+    "opencode": "OpenCode Zen",
     "google": "Google Translate",
     "about": "About {engine}",
     "what": "What",
@@ -342,11 +344,18 @@
     "openaiDesc": "OpenAI provides GPT models for high-quality translation via API.",
     "openaiSetup": "Get an API key at https://platform.openai.com/api-keys",
     "openaiSecurity": "Cloud service — subtitles are sent to OpenAI servers over HTTPS. Review OpenAI's data usage policy.",
+    "opencodeDesc": "OpenCode Zen is the OpenCode team's model gateway. Its free chat models cost $0 per token and handle subtitle translation well, using your own Zen API key.",
+    "opencodeSetup": "Sign in at https://opencode.ai/zen, create an API key, paste it here, then refresh the model list. Free models are marked Free; the list is fetched live because free models come and go.",
+    "opencodeSecurity": "Cloud service — subtitle lines are sent to OpenCode Zen and the model's provider over HTTPS. On unpaid/free plans the input may be used to improve their services, so do not translate material you cannot share.",
     "googleDesc": "Google Cloud Translation provides neural machine translation via API.",
     "googleSetup": "Enable the Cloud Translation API and create credentials at https://console.cloud.google.com/apis/credentials",
     "googleSecurity": "Cloud service — subtitles are sent to Google servers over HTTPS. Review Google's data usage policy.",
     "errorOllamaUnreachable": "Couldn't reach Ollama. Make sure it's running on your machine (`ollama serve`) and that the address in Settings is correct.",
     "errorDeeplUnsupported": "DeepL does not support {lang}. Choose another language or a different provider.",
+    "errorOpencodeAuth": "OpenCode Zen rejected the API key. Check the key in Settings > API & Providers.",
+    "errorOpencodeRateLimited": "The free model is rate-limited right now. Wait a minute, pick another free model, or choose a paid Zen model.",
+    "errorOpencodeModelRequired": "Choose an OpenCode Zen model before translating.",
+    "errorOpencodeEmpty": "The OpenCode Zen model returned an empty answer. Try another model.",
     "deeplUnsupportedSuffix": "(not supported by DeepL)",
     "ollamaSection": "Ollama",
     "hostUrl": "Host URL",
@@ -363,6 +372,15 @@
     "proAccount": "Pro account (not free tier)",
     "openaiSection": "OpenAI",
     "openaiPlaceholder": "sk-...",
+    "opencodeSection": "OpenCode Zen",
+    "opencodePlaceholder": "OpenCode Zen API key",
+    "opencodeKeyHint": "Create a key at opencode.ai/zen. Free models still require a key.",
+    "opencodePickModel": "Refresh to load the model list",
+    "opencodeFree": "Free",
+    "opencodeRefresh": "Refresh models",
+    "opencodeNoModels": "Could not read the model list. Check your internet connection and try again.",
+    "opencodePrivacy": "Free models are $0 but may use your input to improve the service; paid models follow their provider's policy.",
+    "opencodeListFailed": "Could not load OpenCode Zen models",
     "googleSection": "Google Translate",
     "googlePlaceholder": "AIza...",
     "modelName": "Model",
@@ -374,7 +392,8 @@
     "activeJobProgress": "Translating...",
     "translationJobs": "Translation Jobs",
     "noSubtitleSelected": "No subtitle selected",
-    "noSubtitleSelectedDesc": "Open a subtitle file and choose a translation engine to get started."
+    "noSubtitleSelectedDesc": "Open a subtitle file and choose a translation engine to get started.",
+    "errorOutOfMemory": "The model did not fit in the GPU's memory. Close other GPU apps (games, browsers with video), pick a smaller model, or run the translation on the CPU."
   },
   "settings": {
     "title": "Settings",
@@ -406,7 +425,12 @@
     "mkvpropeditPlaceholder": "Path to mkvpropedit",
     "resetToBundled": "Reset to bundled",
     "executables": "Executables",
-    "source": { "bundled": "Bundled", "custom": "Custom", "system": "System", "none": "Not found" },
+    "source": {
+      "bundled": "Bundled",
+      "custom": "Custom",
+      "system": "System",
+      "none": "Not found"
+    },
     "ffmpeg": "FFmpeg",
     "ffmpegPlaceholder": "Path to ffmpeg",
     "ffprobe": "FFprobe",
@@ -488,8 +512,7 @@
     "subtitleHint": "Drop video files to open them, or a subtitle to work on it",
     "audioHint": "Drop a video file to list its audio tracks",
     "transcribeHint": "Drop audio or video files to transcribe them",
-    "batchHint": "Drop a folder to scan it for video files"
-,
+    "batchHint": "Drop a folder to scan it for video files",
     "folderNotSupported": "That is a folder. Drop a video file here, or use the Batch page to scan a folder.",
     "batchNeedsFolder": "Drop a folder here to scan it. A single video file can be opened from the Subtitles page."
   },
@@ -545,6 +568,19 @@
   "update": {
     "available": "SubForge {version} is available",
     "open": "Get it",
-    "dismiss": "Skip this version"
+    "install": "Update now",
+    "downloading": "Downloading update…",
+    "installing": "Installing update…",
+    "restartHint": "Update downloaded — restart to finish",
+    "restartNow": "Restart now",
+    "failed": "Update failed: {error}",
+    "dismiss": "Skip this version",
+    "settingsTitle": "Updates",
+    "settingsDesc": "Checks once a day on its own. Windows, macOS and the AppImage update in place; deb/rpm and AUR installs open the release page instead.",
+    "current": "Current version {version}",
+    "check": "Check now",
+    "checking": "Checking…",
+    "upToDate": "You are on the latest version.",
+    "availableShort": "Version {version} is ready to install."
   }
 }

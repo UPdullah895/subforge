@@ -114,6 +114,8 @@ export const commandSchemas: Record<string, z.ZodTypeAny> = {
     default_target_lang: z.string().nullish(),
     default_output_dir: z.string().nullish(),
     search_online_before_translate: z.boolean().nullish(),
+    opencode_api_key: z.string().nullish(),
+    opencode_model: z.string().nullish(),
   }),
 
   scan_directory: z.array(

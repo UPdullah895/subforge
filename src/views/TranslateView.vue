@@ -29,6 +29,7 @@ import {
   Globe2,
   Key,
   Zap,
+  Sparkles,
   Info,
   HelpCircle,
   ChevronDown,
@@ -74,6 +75,7 @@ const engines: { id: EngineType; icon: typeof Brain }[] = [
   { id: "libretranslate", icon: Globe },
   { id: "deepl", icon: Zap },
   { id: "openai", icon: Key },
+  { id: "opencode", icon: Sparkles },
   { id: "google", icon: Globe2 },
 ];
 
@@ -82,6 +84,7 @@ const engineKeyPrefix: Record<EngineType, string> = {
   libretranslate: "libre",
   deepl: "deepl",
   openai: "openai",
+  opencode: "opencode",
   google: "google",
 };
 
@@ -164,6 +167,8 @@ async function probeSelectedEngine() {
     await translateStore.detectOllama();
   } else if (translateStore.selectedEngine === "libretranslate") {
     await translateStore.detectLibreTranslate();
+  } else if (translateStore.selectedEngine === "opencode") {
+    await translateStore.detectOpencodeModels();
   }
   // deepl and openai need no detection probe
 }
@@ -436,6 +441,55 @@ onUnmounted(() => {
               type="text"
               class="w-full px-4 py-2.5 rounded-lg bg-bg-secondary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
             />
+          </div>
+        </div>
+
+        <!-- OpenCode Zen Settings -->
+        <div v-else-if="translateStore.selectedEngine === 'opencode'" class="space-y-3">
+          <h2 class="text-sm font-semibold text-text-primary uppercase tracking-wide">{{ t("translate.opencodeSection") }}</h2>
+          <div>
+            <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.apiKey") }}</label>
+            <input
+              v-model="translateStore.opencodeKey"
+              type="password"
+              :placeholder="t('translate.opencodePlaceholder')"
+              class="w-full px-4 py-2.5 rounded-lg bg-bg-secondary border border-border text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-accent"
+            />
+            <p class="text-xs text-text-muted mt-1">{{ t("translate.opencodeKeyHint") }}</p>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.modelLabel") }}</label>
+            <div class="flex items-center gap-2">
+              <select
+                v-model="translateStore.opencodeModel"
+                class="flex-1 px-4 py-2.5 rounded-lg bg-bg-secondary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+              >
+                <option v-if="translateStore.opencodeModels.length === 0" value="">
+                  {{ t("translate.opencodePickModel") }}
+                </option>
+                <option
+                  v-for="model in translateStore.opencodeModels"
+                  :key="model.id"
+                  :value="model.id"
+                >
+                  {{ model.name }}{{ model.free ? ` · ${t("translate.opencodeFree")}` : "" }}
+                </option>
+              </select>
+              <button
+                class="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-bg-tertiary text-text-primary hover:bg-bg-hover transition-colors shrink-0"
+                :title="t('translate.opencodeRefresh')"
+                @click="translateStore.detectOpencodeModels"
+              >
+                <RefreshCw class="w-4 h-4" :class="{ 'animate-spin': translateStore.opencodeDetecting }" />
+              </button>
+            </div>
+            <p v-if="translateStore.opencodeDetecting && translateStore.opencodeModels.length === 0" class="text-xs text-text-secondary mt-1">
+              {{ t("translate.detectingModels") }}
+            </p>
+            <p v-else-if="translateStore.opencodeModels.length === 0" class="text-xs text-warning mt-1">
+              {{ t("translate.opencodeNoModels") }}
+            </p>
+            <p v-else class="text-xs text-text-muted mt-1">{{ t("translate.opencodePrivacy") }}</p>
           </div>
         </div>
 

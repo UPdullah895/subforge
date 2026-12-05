@@ -86,6 +86,7 @@ describe("updateStore", () => {
     expect(store.available).toEqual({
       version: "9.9.9",
       url: "https://github.com/UPdullah895/subforge/releases/tag/v9.9.9",
+      mode: "download",
     });
     expect(store.lastError).toBeNull();
   });

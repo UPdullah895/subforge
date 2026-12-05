@@ -9,9 +9,8 @@ pub mod tools;
 use commands::{
     audio as audio_cmds, batch as batch_cmds, deps as deps_cmds, jobs as jobs_cmds,
     paths as paths_cmds, providers as providers_cmds, rename as rename_cmds,
-    subtitle as subtitle_cmds,
-    subtitle_sources as subtitle_sources_cmds, transcribe as transcribe_cmds,
-    translate as translate_cmds,
+    subtitle as subtitle_cmds, subtitle_sources as subtitle_sources_cmds,
+    transcribe as transcribe_cmds, translate as translate_cmds, update as update_cmds,
 };
 use credentials::{CredentialStore, KeyringCredentialStore};
 use jobs::{JobControlRegistry, SharedJobQueue};
@@ -73,6 +72,8 @@ pub fn run() {
         })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             deps_cmds::check_dependencies,
             deps_cmds::install_dependency,
@@ -108,6 +109,7 @@ pub fn run() {
             transcribe_cmds::transcribe_audio,
             translate_cmds::detect_ollama,
             translate_cmds::detect_libretranslate,
+            translate_cmds::detect_opencode_models,
             translate_cmds::translate_subtitles,
             translate_cmds::run_translation_pipeline,
             rename_cmds::parse_filename,
@@ -122,6 +124,7 @@ pub fn run() {
             subtitle_sources_cmds::get_opensubtitles_status,
             subtitle_sources_cmds::check_subsource_status,
             paths_cmds::path_is_dir,
+            update_cmds::update_support,
             jobs_cmds::cancel_job,
             jobs_cmds::pause_job,
             jobs_cmds::resume_job,

@@ -24,6 +24,17 @@ pub enum TranslateError {
     /// reqwest error.
     #[error("connect_failed")]
     ConnectFailed,
+    /// The engine answered, but could not get GPU memory (an Ollama `cudaMalloc failed`, a CUDA
+    /// OOM, a llama.cpp allocation failure). Distinct from `Api` because retrying the same batch
+    /// harder cannot help: the model does not fit. The `out_of_memory:` prefix is a stable code
+    /// the UI matches to show an actionable message.
+    #[error("out_of_memory: {0}")]
+    OutOfMemory(String),
+    /// A failure no retry can fix (bad key, rate limit, unknown model). Kept
+    /// distinct from `Api` because `translate_resilient` retries `Api` errors
+    /// by splitting the batch, which would turn one 401 into dozens of calls.
+    #[error("{0}")]
+    Fatal(String),
 }
 
 /// Send a request, distinguishing a connection-refused/unreachable-host
@@ -151,6 +162,18 @@ fn lines_as_json(lines: &[SubtitleLine]) -> String {
     serde_json::to_string(&texts).unwrap_or_else(|_| "[]".to_string())
 }
 
+/// The one batch prompt shared by the cloud chat engines: numbered exactly
+/// once, JSON in and JSON out, no prose. `texts` is already a JSON array.
+fn translation_prompt(source: &str, target: &str, texts: &str, n: usize) -> String {
+    format!(
+        "Translate the following subtitle lines from {} to {}. \
+Preserve meaning, tone, and approximate length. \
+Input is a JSON array of {n} strings, one subtitle cue each. Return ONLY a JSON array of exactly {n} translated strings in the same order: never merge, split, drop or add entries. \
+No markdown, no explanations.\n\n{texts}\n\nReturn: [\"...\", \"...\"]",
+        source, target,
+    )
+}
+
 /// Run `call` over `lines`; when a batch comes back with the wrong number of
 /// entries (models merge or drop cues) or unparseable, split it in half and
 /// retry, down to single cues, so one bad batch never misaligns or fails the
@@ -229,6 +252,55 @@ pub(crate) async fn translate_openai_with_base(
     .await
 }
 
+/// True when a provider body is a GPU-allocation failure rather than a normal API error.
+///
+/// Ollama reports it as HTTP 500 with llama.cpp's stderr in the body:
+/// `cudaMalloc failed: out of memory` / `failed to allocate CUDA0 buffer of size N`.
+/// The worst thing to do with it is retry the batch smaller: the model is simply too big for
+/// what is free right now.
+fn out_of_memory_needed_mb(body: &str) -> Option<Option<u64>> {
+    let lower = body.to_ascii_lowercase();
+    let looks_like_oom = (lower.contains("cudamalloc")
+        || lower.contains("cuda error: out of memory")
+        || lower.contains("failed to allocate cuda")
+        || lower.contains("failed to allocate compute buffers")
+        || lower.contains("out of memory"))
+        && !lower.contains("context length");
+    if !looks_like_oom {
+        return None;
+    }
+    // "failed to allocate CUDA0 buffer of size 485572608"
+    let needed = lower
+        .split("buffer of size ")
+        .nth(1)
+        .and_then(|rest| {
+            rest.split(|c: char| !c.is_ascii_digit())
+                .next()
+                .filter(|digits| !digits.is_empty())
+                .and_then(|digits| digits.parse::<u64>().ok())
+        })
+        .map(|bytes| bytes / (1024 * 1024));
+    Some(needed)
+}
+
+/// Human sentence for an OOM, naming the model and what to do about it.
+fn out_of_memory_message(provider: &str, model: &str, needed_mb: Option<u64>) -> String {
+    let short = model.trim();
+    let short = if short.is_empty() {
+        "the selected model"
+    } else {
+        short
+    };
+    let needed = match needed_mb {
+        Some(mb) if mb > 0 => format!(" It asked for about {mb} MB more of GPU memory."),
+        _ => String::new(),
+    };
+    format!(
+        "{provider} could not load '{short}': the GPU is out of memory.{needed} \
+         Close other GPU apps, choose a smaller model, or run on the CPU."
+    )
+}
+
 /// Error text for a failed provider call. Always names the HTTP status, since
 /// several providers (and proxies) reject requests with an empty body.
 fn api_error_message(provider: &str, status: reqwest::StatusCode, body: &str) -> String {
@@ -285,6 +357,11 @@ Do not add explanations or markdown formatting.\n\nLines:\n{texts}\n\nReturn for
     if !resp.status().is_success() {
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
+        if let Some(needed) = out_of_memory_needed_mb(&text) {
+            return Err(TranslateError::OutOfMemory(out_of_memory_message(
+                "Ollama", model, needed,
+            )));
+        }
         return Err(TranslateError::Api(api_error_message(
             "Ollama", status, &text,
         )));
@@ -488,15 +565,7 @@ async fn translate_openai_batch(
     let url = format!("{}/v1/chat/completions", base_url.trim_end_matches('/'));
 
     let texts = lines_as_json(lines);
-    let n = lines.len();
-    let prompt = format!(
-        "Translate the following subtitle lines from {} to {}. \
-Preserve meaning, tone, and approximate length. \
-Input is a JSON array of {n} strings, one subtitle cue each. Return ONLY a JSON array of exactly {n} translated strings in the same order: never merge, split, drop or add entries. \
-No markdown, no explanations.\n\n{texts}\n\nReturn: [\"...\", \"...\"]",
-        source,
-        target,
-    );
+    let prompt = translation_prompt(&source, &target, &texts, lines.len());
 
     let body = serde_json::json!({
         "model": model,
@@ -534,6 +603,286 @@ No markdown, no explanations.\n\n{texts}\n\nReturn: [\"...\", \"...\"]",
 
     let translations: Vec<String> = serde_json::from_str(cleaned)?;
     Ok(translations)
+}
+
+// ─── OpenCode Zen ───
+
+/// OpenCode Zen's OpenAI-compatible API root. The model list is read at
+/// runtime (`GET /models`) instead of being hard-coded: free models come and go,
+/// and only some of them speak `chat/completions` (others need `/responses`,
+/// `/messages` or a proprietary endpoint). Free means a zero input *and* output
+/// price in that list. Every request still needs the user's own Zen key — the
+/// endpoint rejects anonymous calls, even for free models.
+pub const OPENCODE_ZEN_BASE: &str = "https://opencode.ai/zen/v1";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ZenModel {
+    pub id: String,
+    pub name: String,
+    /// Input and output both cost zero.
+    pub free: bool,
+    pub context: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ZenModelsEnvelope {
+    #[serde(default)]
+    data: Vec<ZenModelRaw>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ZenModelRaw {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default, rename = "type")]
+    kind: Option<String>,
+    #[serde(default)]
+    recommended_api: Option<String>,
+    #[serde(default)]
+    cost: Option<ZenCost>,
+    #[serde(default)]
+    limit: Option<ZenLimit>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ZenCost {
+    #[serde(default)]
+    text: Option<ZenTextCost>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ZenTextCost {
+    #[serde(default)]
+    input: Option<ZenPrice>,
+    #[serde(default)]
+    output: Option<ZenPrice>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ZenPrice {
+    #[serde(default)]
+    price: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ZenLimit {
+    #[serde(default)]
+    context: Option<u64>,
+}
+
+fn zen_price_is_zero(price: &Option<ZenPrice>) -> bool {
+    price
+        .as_ref()
+        .and_then(|p| p.price)
+        .is_some_and(|price| price == 0.0)
+}
+
+/// Parse `GET /v1/models`. Only models whose recommended API is
+/// `chat-completions` are usable through [`translate_opencode`], so the rest are
+/// dropped rather than offered and then failing at request time. Free models
+/// come first, then alphabetical by name.
+pub fn parse_zen_models(body: &str) -> Result<Vec<ZenModel>, TranslateError> {
+    let envelope: ZenModelsEnvelope = serde_json::from_str(body)?;
+    let mut models: Vec<ZenModel> = envelope
+        .data
+        .into_iter()
+        .filter(|raw| raw.recommended_api.as_deref() == Some("chat-completions"))
+        .filter(|raw| raw.kind.as_deref().is_none_or(|kind| kind == "chat"))
+        .filter(|raw| !raw.id.trim().is_empty())
+        .map(|raw| {
+            let free = raw
+                .cost
+                .as_ref()
+                .and_then(|cost| cost.text.as_ref())
+                .is_some_and(|text| {
+                    zen_price_is_zero(&text.input) && zen_price_is_zero(&text.output)
+                });
+            ZenModel {
+                name: raw.name.unwrap_or_else(|| raw.id.clone()),
+                id: raw.id,
+                free,
+                context: raw.limit.and_then(|limit| limit.context),
+            }
+        })
+        .collect();
+    models.sort_by(|a, b| {
+        b.free
+            .cmp(&a.free)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Ok(models)
+}
+
+/// The model list, without needing a key (the endpoint is public; a key is
+/// sent when there is one so a future authenticated list keeps working).
+pub async fn detect_opencode_models(
+    api_key: Option<&str>,
+) -> Result<Vec<ZenModel>, TranslateError> {
+    detect_opencode_models_with_base(OPENCODE_ZEN_BASE, api_key).await
+}
+
+pub(crate) async fn detect_opencode_models_with_base(
+    base_url: &str,
+    api_key: Option<&str>,
+) -> Result<Vec<ZenModel>, TranslateError> {
+    let url = format!("{}/models", base_url.trim_end_matches('/'));
+    let mut request = client(20).get(&url);
+    if let Some(key) = api_key.filter(|key| !key.trim().is_empty()) {
+        request = request.header("Authorization", format!("Bearer {key}"));
+    }
+    let resp = send_checked(request).await?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(TranslateError::Api(api_error_message(
+            "OpenCode Zen",
+            status,
+            &text,
+        )));
+    }
+    parse_zen_models(&resp.text().await?)
+}
+
+pub async fn translate_opencode(
+    api_key: &str,
+    model: &str,
+    lines: &[SubtitleLine],
+    source: &str,
+    target: &str,
+) -> Result<Vec<String>, TranslateError> {
+    translate_opencode_with_base(OPENCODE_ZEN_BASE, api_key, model, lines, source, target).await
+}
+
+pub(crate) async fn translate_opencode_with_base(
+    base_url: &str,
+    api_key: &str,
+    model: &str,
+    lines: &[SubtitleLine],
+    source: &str,
+    target: &str,
+) -> Result<Vec<String>, TranslateError> {
+    if api_key.trim().is_empty() {
+        return Err(TranslateError::Fatal(
+            "opencode_auth: no OpenCode Zen API key is configured".to_string(),
+        ));
+    }
+    if model.trim().is_empty() {
+        return Err(TranslateError::Fatal(
+            "opencode_model_required: choose an OpenCode Zen model".to_string(),
+        ));
+    }
+    translate_resilient(lines, |chunk| {
+        translate_opencode_batch(base_url, api_key, model, chunk, source, target)
+    })
+    .await
+}
+
+async fn translate_opencode_batch(
+    base_url: &str,
+    api_key: &str,
+    model: &str,
+    lines: &[SubtitleLine],
+    source: &str,
+    target: &str,
+) -> Result<Vec<String>, TranslateError> {
+    let target = lang_label(target);
+    let source = lang_label(source);
+    let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
+
+    let texts = lines_as_json(lines);
+    let prompt = translation_prompt(&source, &target, &texts, lines.len());
+    let body = serde_json::json!({
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.3,
+        "stream": false,
+    });
+
+    // Free cloud models queue behind other users; a 20-line batch routinely
+    // takes longer than the 30s an OpenAI call gets.
+    let resp = send_checked(
+        client(120)
+            .post(&url)
+            .header("Authorization", format!("Bearer {api_key}"))
+            .header("Content-Type", "application/json")
+            .json(&body),
+    )
+    .await?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(match status.as_u16() {
+            401 | 403 => TranslateError::Fatal(
+                "opencode_auth: OpenCode Zen rejected the API key".to_string(),
+            ),
+            429 => TranslateError::Fatal(
+                "opencode_rate_limited: OpenCode Zen is rate limiting this model".to_string(),
+            ),
+            _ => TranslateError::Api(api_error_message("OpenCode Zen", status, &text)),
+        });
+    }
+
+    let body_text = resp.text().await?;
+    let json_resp: serde_json::Value = serde_json::from_str(&body_text).map_err(|_| {
+        TranslateError::Api(format!(
+            "OpenCode Zen returned a non-JSON response from model '{model}'"
+        ))
+    })?;
+    let content = json_resp["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap_or_default();
+    if content.trim().is_empty() {
+        return Err(TranslateError::Fatal(format!(
+            "opencode_empty: OpenCode Zen model '{model}' returned no translation"
+        )));
+    }
+    parse_ollama_translations(content, lines.len()).map_err(|err| {
+        TranslateError::Api(format!(
+            "OpenCode Zen returned an unparseable response from model '{model}': {err}"
+        ))
+    })
+}
+
+/// Validate a key with the smallest real request: one short prompt to a model
+/// the caller already picked (usually the first free one).
+pub async fn test_opencode_key(api_key: &str, model: &str) -> Result<(), TranslateError> {
+    test_opencode_key_with_base(OPENCODE_ZEN_BASE, api_key, model).await
+}
+
+pub(crate) async fn test_opencode_key_with_base(
+    base_url: &str,
+    api_key: &str,
+    model: &str,
+) -> Result<(), TranslateError> {
+    let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
+    let body = serde_json::json!({
+        "model": model,
+        "messages": [{"role": "user", "content": "Reply with the single word OK."}],
+        "max_tokens": 8,
+        "temperature": 0.0,
+    });
+    let resp = send_checked(
+        client(60)
+            .post(&url)
+            .header("Authorization", format!("Bearer {api_key}"))
+            .header("Content-Type", "application/json")
+            .json(&body),
+    )
+    .await?;
+    if resp.status().is_success() {
+        Ok(())
+    } else {
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        Err(TranslateError::Api(match status.as_u16() {
+            401 | 403 => "OpenCode Zen rejected the API key".to_string(),
+            429 => "OpenCode Zen is rate limiting this model".to_string(),
+            _ => api_error_message("OpenCode Zen", status, &text),
+        }))
+    }
 }
 
 // ─── Google Translate ───
@@ -661,6 +1010,64 @@ pub(crate) async fn test_google_key_with_base(
             "Google Translate returned {}",
             resp.status()
         )))
+    }
+}
+
+#[cfg(test)]
+mod out_of_memory_tests {
+    use super::{out_of_memory_message, out_of_memory_needed_mb};
+
+    /// The exact body a user pasted from the batch screen: Ollama 500, llama.cpp stderr inside.
+    const REAL_BODY: &str = r#"{"error":{"message":"llama-server process has terminated: exit status 1: cudaMalloc failed: out of memory\nggml_gallocr_reserve_n_impl: failed to allocate CUDA0 buffer of size 485572608\ngraph_reserve: failed to allocate compute buffers\nllama_init_from_model: failed to initialize the context: failed to allocate compute pp buffers","type":"api_error"}}"#;
+
+    #[test]
+    fn the_real_ollama_body_is_recognised_with_its_size() {
+        assert_eq!(out_of_memory_needed_mb(REAL_BODY), Some(Some(463)));
+    }
+
+    #[test]
+    fn an_oom_without_a_size_still_counts() {
+        assert_eq!(
+            out_of_memory_needed_mb("CUDA error: out of memory"),
+            Some(None)
+        );
+    }
+
+    #[test]
+    fn a_context_length_error_is_not_an_oom() {
+        assert_eq!(
+            out_of_memory_needed_mb("the model is out of memory because context length 9000"),
+            None
+        );
+        assert_eq!(
+            out_of_memory_needed_mb("{\"error\":\"model not found\"}"),
+            None
+        );
+    }
+
+    #[test]
+    fn the_message_names_the_model_the_size_and_the_way_out() {
+        let message = out_of_memory_message("Ollama", "gemma3:12b", Some(463));
+        assert!(message.contains("gemma3:12b"), "{message}");
+        assert!(message.contains("463 MB"), "{message}");
+        assert!(message.contains("smaller model"), "{message}");
+        assert!(message.contains("CPU"), "{message}");
+
+        // No model configured and no size parsed: still readable, no empty quotes.
+        let message = out_of_memory_message("Ollama", "  ", None);
+        assert!(message.contains("the selected model"), "{message}");
+        assert!(!message.contains("''"), "{message}");
+    }
+
+    #[test]
+    fn the_stable_code_prefix_lets_the_ui_localise_it() {
+        let error = super::TranslateError::OutOfMemory(out_of_memory_message(
+            "Ollama",
+            "gemma3:12b",
+            Some(463),
+        ));
+        let text = error.to_string();
+        assert!(text.starts_with("out_of_memory: "), "{text}");
     }
 }
 
@@ -957,5 +1364,152 @@ mod http_tests {
         // Port 1 on loopback: nothing listens, so the connect is refused.
         let err = detect_ollama("http://127.0.0.1:1").await.unwrap_err();
         assert!(matches!(err, TranslateError::ConnectFailed), "{err:?}");
+    }
+}
+
+#[cfg(test)]
+mod opencode_zen_tests {
+    use super::{
+        parse_zen_models, test_opencode_key_with_base, translate_opencode_with_base, TranslateError,
+    };
+    use crate::lines::SubtitleLine;
+    use axum::{http::StatusCode, routing::post, Json, Router};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    /// A trimmed copy of the real payload: one free chat model, one paid chat
+    /// model, an embedding model and a model that only speaks /responses.
+    const MODELS: &str = r#"{
+      "object": "list",
+      "data": [
+        {"id":"paid-chat","object":"model","name":"Zeta Paid","type":"chat",
+         "recommended_api":"chat-completions",
+         "cost":{"text":{"input":{"price":0.25},"output":{"price":1.0}}},
+         "limit":{"context":200000}},
+        {"id":"embed","object":"model","name":"Embedder","type":"embedding",
+         "recommended_api":"embeddings","cost":{"text":{"input":{"price":0}}}},
+        {"id":"free-chat","object":"model","name":"Alpha Free","type":"chat",
+         "recommended_api":"chat-completions",
+         "cost":{"text":{"input":{"price":0},"output":{"price":0}}},
+         "limit":{"context":160000}},
+        {"id":"responses-only","object":"model","name":"Beta Responses","type":"chat",
+         "recommended_api":"responses","cost":{"text":{"input":{"price":0}}}},
+        {"id":"no-price","object":"model","name":"Gamma No Price","type":"chat",
+         "recommended_api":"chat-completions"}
+      ]
+    }"#;
+
+    #[test]
+    fn parses_only_chat_completions_models_and_flags_free_ones() {
+        let models = parse_zen_models(MODELS).unwrap();
+        let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
+        // Free first, then paid; the responses-only and embedding models are gone.
+        assert_eq!(ids, vec!["free-chat", "no-price", "paid-chat"]);
+        assert!(models[0].free);
+        assert_eq!(models[0].context, Some(160_000));
+        // Missing cost is not the same as zero: never promise "free" without it.
+        assert!(!models[1].free);
+        assert!(!models[2].free);
+    }
+
+    fn lines(n: usize) -> Vec<SubtitleLine> {
+        (0..n)
+            .map(|i| SubtitleLine {
+                id: i,
+                start: 0,
+                end: 1000,
+                text: format!("line {i}"),
+            })
+            .collect()
+    }
+
+    async fn serve(app: Router) -> String {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn translates_through_the_zen_chat_endpoint() {
+        let seen: Arc<std::sync::Mutex<(String, String)>> = Arc::default();
+        let s = seen.clone();
+        let app = Router::new().route(
+            "/chat/completions",
+            post(
+                move |headers: axum::http::HeaderMap, Json(b): Json<serde_json::Value>| {
+                    let s = s.clone();
+                    async move {
+                        let auth = headers
+                            .get("authorization")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or_default()
+                            .to_string();
+                        *s.lock().unwrap() = (
+                            auth,
+                            b["messages"][0]["content"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .to_string(),
+                        );
+                        Json(serde_json::json!({
+                            "choices":[{"message":{"content":"[\"Hola\"]"}}]
+                        }))
+                    }
+                },
+            ),
+        );
+        let base = serve(app).await;
+        let out =
+            translate_opencode_with_base(&base, "zen-key", "free-chat", &lines(1), "en", "es")
+                .await
+                .unwrap();
+        assert_eq!(out, vec!["Hola"]);
+        let (auth, prompt) = seen.lock().unwrap().clone();
+        assert_eq!(auth, "Bearer zen-key");
+        assert!(prompt.contains("from English to Spanish"), "{prompt}");
+        assert!(prompt.contains("exactly 1 translated strings"), "{prompt}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_bad_key_is_fatal_and_never_retried_batch_by_batch() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let c = calls.clone();
+        let app = Router::new().route(
+            "/chat/completions",
+            post(move || {
+                let c = c.clone();
+                async move {
+                    c.fetch_add(1, Ordering::SeqCst);
+                    (
+                        StatusCode::UNAUTHORIZED,
+                        "{\"error\":\"Invalid credential\"}",
+                    )
+                }
+            }),
+        );
+        let base = serve(app).await;
+        let err = translate_opencode_with_base(&base, "bad", "free-chat", &lines(8), "en", "ar")
+            .await
+            .unwrap_err();
+        assert!(matches!(err, TranslateError::Fatal(_)), "{err:?}");
+        assert!(err.to_string().starts_with("opencode_auth:"), "{err}");
+        // One request, not log2(8) retries: a 401 cannot be fixed by splitting.
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn key_test_reports_a_rejected_key() {
+        let app = Router::new().route(
+            "/chat/completions",
+            post(|| async { StatusCode::UNAUTHORIZED }),
+        );
+        let base = serve(app).await;
+        let err = test_opencode_key_with_base(&base, "bad", "free-chat")
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("rejected the API key"), "{err}");
     }
 }
