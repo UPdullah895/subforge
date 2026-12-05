@@ -24,6 +24,8 @@ export interface AppConfig {
   deepl_pro?: boolean;
   openai_api_key?: string;
   openai_model?: string;
+  opencode_api_key?: string;
+  opencode_model?: string;
   google_translate_api_key?: string;
   subsource_api_key?: string;
   ollama_base_url?: string;

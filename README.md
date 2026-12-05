@@ -12,7 +12,8 @@ SubForge is a free, cross-platform desktop application for subtitle manipulation
 ## Install
 
 ### Windows
-Download the `.msi` or `-setup.exe` from the [Releases page](https://github.com/UPdullah895/subforge/releases) and run it. Nothing else needs to be installed: FFmpeg and MKVToolNix come with the installer, and no Python is required.
+Download the `-setup.exe` from the [Releases page](https://github.com/UPdullah895/subforge/releases) and run it. Nothing else needs to be installed: FFmpeg and MKVToolNix come with the installer, and no Python is required.
+Starting with 0.4.0 the installer is NSIS (no `.msi`), which is what lets the app update itself in place; an older MSI install needs this one manual reinstall first.
 Windows SmartScreen may warn about an unrecognised publisher — choose **More info → Run anyway**.
 
 ### Arch Linux / CachyOS / Manjaro (AUR)
@@ -50,7 +51,11 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
 ### Updating
-SubForge does not update itself. It asks GitHub once a day whether a newer release exists and, if one does, shows a bar with a link to it — it never downloads or installs anything for you. To update, download the new installer from the Releases page and install it again: on Windows run the new `-setup.exe`, on Linux re-run `install-appimage.sh` with the new AppImage (or install the new `.deb`/`.rpm`). Settings and downloaded speech models are kept.
+SubForge checks once a day (and from **Settings → Updates**) whether a newer release exists and shows a bar when there is one. On Windows, macOS and the AppImage, **Update now** downloads the signed update and installs it, then asks for a restart — no reinstall, and settings plus downloaded speech models are kept. `.deb`, `.rpm` and AUR installs are owned by the package manager, so there the button opens the release page instead of writing over files the package manager would then disagree with.
+
+If a download is interrupted, nothing changes: the app only installs after the signature in `latest.json` verifies against the public key built into it.
+
+Maintainers: signing keys, the `latest.json` merge and the release checklist are in [docs/updates.md](docs/updates.md).
 
 ### macOS
 Apple Silicon (arm64): download the `.dmg` from the [Releases page](https://github.com/UPdullah895/subforge/releases). It is unsigned, so the first launch has to go through **right-click → Open** (or System Settings → Privacy & Security → Open Anyway). Intel Macs: build from source (below).
@@ -148,7 +153,9 @@ setup, the Docker example and the environment variables.
 - **Built-in whisper.cpp transcription** — transcribe audio/video to SRT or VTT with GGML models (tiny → large-v3-turbo) that you download once from the Speech to Text page (with progress and cancel), plus language auto-detection. Uses the GPU through Vulkan when one is available (Device: Auto / CPU / GPU) and the CPU otherwise; no Python needed.
 
 ### Translation
-- **Ollama (local LLM), LibreTranslate, DeepL, OpenAI, Google Translate** — batched, context-aware subtitle translation with automatic engine detection where applicable.
+- **Ollama (local LLM), LibreTranslate, DeepL, OpenAI, OpenCode Zen, Google Translate** — batched, context-aware subtitle translation with automatic engine detection where applicable.
+- **OpenCode Zen free models** — the model list is read live from `opencode.ai/zen/v1/models`, so the free `$0` chat models (DeepSeek, MiMo, Big Pickle and whatever else is free this week) are offered without hard-coding names. Uses your own Zen API key; free models still require one.
+- **No key is shipped and nothing is proxied.** Every Zen request leaves your machine with the key you saved locally (kept in the OS keyring, like the other providers). Free models are free because the provider may use the input to improve its service, so do not translate subtitles you cannot share; paid models follow their own provider's terms. The terms analysis behind this is in [docs/opencode-zen.md](docs/opencode-zen.md).
 - **Online subtitle search before translating** — before running machine translation on a file, SubForge searches [Subsource](https://subsource.net) (on by default) and, if you supply your own account, [OpenSubtitles.com](https://www.opensubtitles.com) (file-hash matching for exact-release accuracy) for an existing human-made subtitle in the target language. If one is found it's used directly (an existing subtitle with the same name is never replaced), and its timings are checked against the video so an obvious frame-rate mismatch is flagged instead of silently used; if no subtitle is found, translation runs as normal. Toggle this off, or configure OpenSubtitles.com or your own Subsource key, from Settings → Subtitle Sources. API keys are kept in the operating system's keyring, not in `config.json`.
 
 ### Interface

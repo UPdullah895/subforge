@@ -60,6 +60,22 @@ pub async fn test_provider_config(
                 .await
                 .map_err(|e| e.to_string())
         }
+        "opencode" => {
+            let key = pick(config.opencode_api_key)
+                .ok_or_else(|| "No OpenCode Zen API key configured".to_string())?;
+            // `/models` is public, so fetching it proves nothing about the key.
+            // Probe the first free chat model instead, which is what a
+            // translation would use anyway.
+            let models = translate_tools::detect_opencode_models(Some(&key))
+                .await
+                .map_err(|e| e.to_string())?;
+            match models.iter().find(|model| model.free) {
+                Some(model) => translate_tools::test_opencode_key(&key, &model.id)
+                    .await
+                    .map_err(|e| e.to_string()),
+                None => Err("OpenCode Zen lists no free chat model right now".to_string()),
+            }
+        }
         "google" => {
             let key = pick(config.google_translate_api_key)
                 .ok_or_else(|| "No Google Translate API key configured".to_string())?;

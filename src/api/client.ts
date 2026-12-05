@@ -146,6 +146,7 @@ function cmdToEndpoint(cmd: string): string {
     transcribe_audio: "/api/transcribe",
     detect_ollama: "/api/translate/detect/ollama",
     detect_libretranslate: "/api/translate/detect/libretranslate",
+    detect_opencode_models: "/api/translate/detect/opencode",
     translate_subtitles: "/api/translate",
     run_translation_pipeline: "/api/translate/pipeline",
     get_tool_registry: "/api/tools/registry",

@@ -24,6 +24,7 @@ use crate::config::AppConfig;
 pub fn batch_size(engine: &str) -> usize {
     match engine {
         "ollama" | "openai" => 25,
+        "opencode" => 20,
         _ => 10,
     }
 }
@@ -293,6 +294,26 @@ pub fn translator(engine: Option<String>) -> Result<TranslateFn, String> {
                                 .clone()
                                 .unwrap_or_else(|| "gpt-4o-mini".to_string());
                             translate::translate_openai(&key, &model, chunk, &source, &target).await
+                        }
+                        "opencode" => {
+                            let key = config.opencode_api_key.clone().unwrap_or_default();
+                            if key.is_empty() {
+                                return Err(
+                                    "the opencode engine needs an OpenCode Zen API key in the config"
+                                        .to_string(),
+                                );
+                            }
+                            let model = config
+                                .opencode_model
+                                .clone()
+                                .filter(|model| !model.trim().is_empty())
+                                .ok_or_else(|| {
+                                    "set opencode_model to an OpenCode Zen model id (see \
+                                     GET https://opencode.ai/zen/v1/models)"
+                                        .to_string()
+                                })?;
+                            translate::translate_opencode(&key, &model, chunk, &source, &target)
+                                .await
                         }
                         "libretranslate" => {
                             let host = config

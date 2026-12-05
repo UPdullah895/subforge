@@ -27,15 +27,17 @@ pub enum SecretId {
     OpenAiApiKey,
     GoogleTranslateApiKey,
     SubsourceApiKey,
+    OpencodeApiKey,
 }
 
 impl SecretId {
-    pub const ALL: [SecretId; 5] = [
+    pub const ALL: [SecretId; 6] = [
         SecretId::TmdbApiKey,
         SecretId::DeeplApiKey,
         SecretId::OpenAiApiKey,
         SecretId::GoogleTranslateApiKey,
         SecretId::SubsourceApiKey,
+        SecretId::OpencodeApiKey,
     ];
 
     pub fn account(self) -> &'static str {
@@ -45,6 +47,7 @@ impl SecretId {
             SecretId::OpenAiApiKey => "openai_api_key",
             SecretId::GoogleTranslateApiKey => "google_translate_api_key",
             SecretId::SubsourceApiKey => "subsource_api_key",
+            SecretId::OpencodeApiKey => "opencode_api_key",
         }
     }
 }

@@ -5,6 +5,7 @@ import { localizedLanguageName, TRANSLATE_LANG_CODES } from "../utils/languageNa
 import { useAppStore } from "../stores/appStore";
 import { useTranslateStore } from "../stores/translateStore";
 import { useSubtitleSourcesStore } from "../stores/subtitleSourcesStore";
+import { useUpdateStore } from "../stores/updateStore";
 import { apiInvoke } from "../api/client";
 import SetupInstructions from "../components/SetupInstructions.vue";
 import DependenciesPanel from "../components/DependenciesPanel.vue";
@@ -20,6 +21,7 @@ import {
   RotateCcw,
   Search,
   KeyRound,
+  RefreshCw,
   CheckCircle2,
   XCircle,
   Loader2,
@@ -32,6 +34,7 @@ const { t, locale } = useI18n();
 const appStore = useAppStore();
 const translateStore = useTranslateStore();
 const subtitleSourcesStore = useSubtitleSourcesStore();
+const updateStore = useUpdateStore();
 
 // The API key and username are hydrated from the store (which reads the
 // keyring on the desktop). The password is write-only: a blank box means
@@ -71,13 +74,14 @@ onBeforeUnmount(() => {
   if (autoSavedTimer) clearTimeout(autoSavedTimer);
 });
 
-type ProviderId = "tmdb" | "tvmaze" | "deepl" | "openai" | "google" | "ollama";
+type ProviderId = "tmdb" | "tvmaze" | "deepl" | "openai" | "opencode" | "google" | "ollama";
 
 const providers: { id: ProviderId; label: string; hasKey: boolean }[] = [
   { id: "tmdb", label: "TMDB", hasKey: true },
   { id: "tvmaze", label: "TVmaze", hasKey: false },
   { id: "deepl", label: "DeepL", hasKey: true },
   { id: "openai", label: "OpenAI", hasKey: true },
+  { id: "opencode", label: "OpenCode Zen", hasKey: true },
   { id: "google", label: "Google Translate", hasKey: true },
   { id: "ollama", label: "Ollama", hasKey: false },
 ];
@@ -87,6 +91,7 @@ const testStatus = reactive<Record<ProviderId, "idle" | "testing" | "success" | 
   tvmaze: "idle",
   deepl: "idle",
   openai: "idle",
+  opencode: "idle",
   google: "idle",
   ollama: "idle",
 });
@@ -101,6 +106,8 @@ function providerKey(provider: ProviderId): string | undefined {
       return translateStore.deeplKey;
     case "openai":
       return translateStore.openaiKey;
+    case "opencode":
+      return translateStore.opencodeKey;
     case "google":
       return translateStore.googleApiKey;
     default:
@@ -175,6 +182,7 @@ const engines = [
   { id: "libretranslate", label: "LibreTranslate" },
   { id: "deepl", label: "DeepL" },
   { id: "openai", label: "OpenAI" },
+  { id: "opencode", label: "OpenCode Zen" },
   { id: "google", label: "Google Translate" },
 ];
 
@@ -186,6 +194,15 @@ const languageOptions = computed(() => [
 const targetLanguageOptions = computed(() => languageOptions.value.filter((l) => l.code !== "auto"));
 
 const saved = ref(false);
+
+const updateStatus = computed(() => {
+  if (updateStore.checking) return t("update.checking");
+  if (updateStore.available) {
+    return t("update.availableShort", { version: updateStore.available.version });
+  }
+  if (updateStore.lastError) return t("update.failed", { error: updateStore.lastError });
+  return updateStore.checkedAt ? t("update.upToDate") : "";
+});
 
 async function pickOutputDir() {
   const selected = await openDialog({
@@ -349,6 +366,52 @@ onMounted(async () => {
               <option value="en">English</option>
               <option value="ar">العربية</option>
             </select>
+          </div>
+        </div>
+      </section>
+
+      <!-- Updates -->
+      <section class="space-y-3">
+        <div class="flex items-center gap-2">
+          <RefreshCw class="w-4 h-4 text-accent" />
+          <h2 class="text-sm font-semibold text-text-primary uppercase tracking-wide">{{ t("update.settingsTitle") }}</h2>
+        </div>
+        <div class="p-4 rounded-lg bg-bg-secondary border border-border space-y-3">
+          <div class="flex items-center justify-between gap-4">
+            <div class="min-w-0">
+              <p class="text-sm font-medium text-text-primary">{{ t("update.current", { version: updateStore.currentVersion }) }}</p>
+              <p v-if="updateStatus" class="text-xs text-text-secondary" data-testid="update-status">{{ updateStatus }}</p>
+              <p class="text-xs text-text-muted mt-1">{{ t("update.settingsDesc") }}</p>
+            </div>
+            <button
+              v-if="updateStore.available && updateStore.phase === 'idle'"
+              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-accent text-white text-xs font-medium hover:bg-accent-hover transition-colors shrink-0"
+              data-testid="update-install"
+              @click="updateStore.install()"
+            >
+              {{ updateStore.available.mode === "download" ? t("update.open") : t("update.install") }}
+            </button>
+            <button
+              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-bg-tertiary text-text-secondary text-xs font-medium hover:bg-bg-hover transition-colors disabled:opacity-50 shrink-0"
+              :disabled="updateStore.checking"
+              data-testid="update-check"
+              @click="updateStore.check(true)"
+            >
+              <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': updateStore.checking }" />
+              {{ updateStore.checking ? t("update.checking") : t("update.check") }}
+            </button>
+          </div>
+          <div v-if="updateStore.phase !== 'idle'" class="space-y-2">
+            <div class="h-1.5 w-full bg-bg-tertiary rounded-full overflow-hidden">
+              <div class="h-full rounded-full bg-accent transition-all duration-300" :style="{ width: `${updateStore.progress ?? 5}%` }" />
+            </div>
+            <button
+              v-if="updateStore.phase === 'ready'"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-accent text-white text-xs font-medium hover:bg-accent-hover transition-colors"
+              @click="updateStore.restart()"
+            >
+              {{ t("update.restartNow") }}
+            </button>
           </div>
         </div>
       </section>
@@ -552,6 +615,49 @@ onMounted(async () => {
                   type="text"
                   class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
                 />
+              </div>
+            </div>
+
+            <!-- OpenCode Zen -->
+            <div v-else-if="provider.id === 'opencode'" class="space-y-3">
+              <div>
+                <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.apiKey") }}</label>
+                <SecretField
+                  v-model="translateStore.opencodeKey"
+                  testid="input-opencode-key"
+                  :placeholder="t('translate.opencodePlaceholder')"
+                />
+                <p class="mt-1 text-xs text-text-muted">{{ t("translate.opencodeKeyHint") }}</p>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.modelLabel") }}</label>
+                <div class="flex items-center gap-2">
+                  <select
+                    v-model="translateStore.opencodeModel"
+                    data-testid="select-opencode-model"
+                    class="flex-1 px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+                  >
+                    <option v-if="translateStore.opencodeModels.length === 0" value="">
+                      {{ t("translate.opencodePickModel") }}
+                    </option>
+                    <option
+                      v-for="model in translateStore.opencodeModels"
+                      :key="model.id"
+                      :value="model.id"
+                    >
+                      {{ model.name }}{{ model.free ? ` · ${t("translate.opencodeFree")}` : "" }}
+                    </option>
+                  </select>
+                  <button
+                    class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg bg-bg-tertiary text-text-secondary text-xs font-medium hover:bg-bg-hover transition-colors shrink-0"
+                    :disabled="translateStore.opencodeDetecting"
+                    @click="translateStore.detectOpencodeModels"
+                  >
+                    <Loader2 v-if="translateStore.opencodeDetecting" class="w-3.5 h-3.5 animate-spin" />
+                    {{ t("translate.opencodeRefresh") }}
+                  </button>
+                </div>
+                <p class="mt-1 text-xs text-text-muted">{{ t("translate.opencodePrivacy") }}</p>
               </div>
             </div>
 

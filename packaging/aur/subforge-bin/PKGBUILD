@@ -1,7 +1,7 @@
 # Maintainer: UPdullah895 <abdullahbomozh@gmail.com>
 pkgname=subforge-bin
 _pkgname=subforge
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
 pkgdesc='Subtitle and audio toolkit (prebuilt release)'
 arch=('x86_64')
@@ -13,7 +13,7 @@ provides=("$_pkgname")
 conflicts=("$_pkgname")
 options=('!strip')
 source_x86_64=("$_pkgname-$pkgver-amd64.deb::$url/releases/download/v$pkgver/${_pkgname}_${pkgver}_amd64.deb")
-sha256sums_x86_64=('84c18234fd617739b2f3efbee54c623b3d61ae0fe9689327747f940f7edced68')
+sha256sums_x86_64=('SKIP') # run `updpkgsums` after v0.4.0 is published
 # Re-run `updpkgsums` for every new release; the value also appears in the release's
 # SHA256SUMS.txt (scripts/release-checksums.sh).
 

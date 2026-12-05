@@ -130,6 +130,7 @@ const providerOptions = computed(() => {
   if (libreAvailable.value) list.push({ id: "libretranslate", label: "LibreTranslate" });
   if (translateStore.deeplKey) list.push({ id: "deepl", label: "DeepL" });
   if (translateStore.openaiKey) list.push({ id: "openai", label: "OpenAI" });
+  if (translateStore.opencodeKey) list.push({ id: "opencode", label: "OpenCode Zen" });
   if (translateStore.googleApiKey) list.push({ id: "google", label: "Google Translate" });
   return list;
 });
@@ -426,6 +427,9 @@ async function startPipeline() {
     else if (provider.value === "openai") {
       request.api_key = translateStore.openaiKey;
       request.model = translateStore.openaiModel;
+    } else if (provider.value === "opencode") {
+      request.api_key = translateStore.opencodeKey;
+      request.model = translateStore.opencodeModel;
     } else if (provider.value === "google") request.api_key = translateStore.googleApiKey;
 
     try {

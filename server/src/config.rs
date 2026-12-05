@@ -50,6 +50,10 @@ pub struct AppConfig {
     pub deepl_pro: bool,
     pub openai_api_key: Option<String>,
     pub openai_model: Option<String>,
+    #[serde(default)]
+    pub opencode_api_key: Option<String>,
+    #[serde(default)]
+    pub opencode_model: Option<String>,
     pub google_translate_api_key: Option<String>,
     #[serde(default)]
     pub subsource_api_key: Option<String>,
@@ -87,6 +91,8 @@ impl Default for AppConfig {
             deepl_pro: false,
             openai_api_key: None,
             openai_model: None,
+            opencode_api_key: None,
+            opencode_model: None,
             google_translate_api_key: None,
             subsource_api_key: None,
             ollama_base_url: None,
@@ -107,13 +113,14 @@ impl AppConfig {
         value == SECRET_MASK
     }
 
-    fn secrets_mut(&mut self) -> [&mut Option<String>; 6] {
+    fn secrets_mut(&mut self) -> [&mut Option<String>; 7] {
         [
             &mut self.tmdb_api_key,
             &mut self.deepl_api_key,
             &mut self.openai_api_key,
             &mut self.google_translate_api_key,
             &mut self.subsource_api_key,
+            &mut self.opencode_api_key,
             &mut self.opensubtitles_password,
         ]
     }

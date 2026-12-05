@@ -41,7 +41,7 @@ describe("UpdateBanner", () => {
 
   it("names the new version and opens the release page", async () => {
     const update = useUpdateStore();
-    update.available = { version: "9.9.9", url: "https://example.test/release" };
+    update.available = { version: "9.9.9", url: "https://example.test/release", mode: "download" };
     const w = mount(UpdateBanner, { global: { plugins: [i18n] } });
     await w.vm.$nextTick();
 
@@ -54,7 +54,7 @@ describe("UpdateBanner", () => {
 
   it("dismiss hides the banner", async () => {
     const update = useUpdateStore();
-    update.available = { version: "9.9.9", url: "https://example.test/release" };
+    update.available = { version: "9.9.9", url: "https://example.test/release", mode: "download" };
     const w = mount(UpdateBanner, { global: { plugins: [i18n] } });
     await w.vm.$nextTick();
 

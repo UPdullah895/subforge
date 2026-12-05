@@ -95,6 +95,26 @@ pub async fn detect_libretranslate(
 }
 
 #[derive(Deserialize)]
+pub struct OpencodeDetectRequest {
+    pub api_key: Option<String>,
+}
+
+/// The OpenCode Zen catalog is public, so this works in the browser UI even
+/// before a key is saved; the key is forwarded when one is present.
+pub async fn detect_opencode_models(
+    Json(req): Json<OpencodeDetectRequest>,
+) -> Result<Json<Vec<translate::ZenModel>>, StatusCode> {
+    let key = req
+        .api_key
+        .filter(|key| !key.trim().is_empty())
+        .or_else(|| crate::config::AppConfig::load().opencode_api_key);
+    translate::detect_opencode_models(key.as_deref())
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::BAD_GATEWAY)
+}
+
+#[derive(Deserialize)]
 pub struct TranslateRequest {
     engine: String,
     input: String,
