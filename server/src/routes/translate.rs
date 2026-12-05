@@ -33,6 +33,7 @@ fn resolve_api_key(engine: &str, requested: Option<String>) -> String {
             match engine {
                 "deepl" => c.deepl_api_key,
                 "openai" => c.openai_api_key,
+                "opencode" => c.opencode_api_key,
                 "google" => c.google_translate_api_key,
                 _ => None,
             }
@@ -232,6 +233,7 @@ pub async fn translate_subtitles(
             let mut translated: Vec<String> = Vec::with_capacity(total);
             let batch_size = match req_engine.as_str() {
                 "ollama" | "openai" => 25,
+                "opencode" => 20,
                 _ => 10,
             };
 
@@ -331,6 +333,12 @@ pub async fn translate_subtitles(
                             .clone()
                             .unwrap_or_else(|| "gpt-4o-mini".to_string());
                         translate::translate_openai(&key, &model, chunk, &req_source, &req_target)
+                            .await
+                    }
+                    "opencode" => {
+                        let key = resolve_api_key(&req_engine, req_key.clone());
+                        let model = req_model.clone().unwrap_or_default();
+                        translate::translate_opencode(&key, &model, chunk, &req_source, &req_target)
                             .await
                     }
                     "google" => {
@@ -680,6 +688,7 @@ pub async fn run_translation_pipeline(
         let mut translated: Vec<String> = Vec::with_capacity(total);
         let batch_size = match req.engine.as_str() {
             "ollama" | "openai" => 25,
+            "opencode" => 20,
             _ => 10,
         };
 
@@ -772,6 +781,18 @@ pub async fn run_translation_pipeline(
                         .clone()
                         .unwrap_or_else(|| "gpt-4o-mini".to_string());
                     translate::translate_openai(
+                        &key,
+                        &model,
+                        chunk,
+                        &req.source_lang,
+                        &req.target_lang,
+                    )
+                    .await
+                }
+                "opencode" => {
+                    let key = resolve_api_key(&req.engine, req.api_key.clone());
+                    let model = req.model.clone().unwrap_or_default();
+                    translate::translate_opencode(
                         &key,
                         &model,
                         chunk,
