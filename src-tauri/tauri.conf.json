@@ -53,6 +53,9 @@
       "rpm": {
         "depends": ["mkvtoolnix", "(ffmpeg or ffmpeg-free)", "(vulkan-loader or libvulkan1)"]
       }
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0"
     }
   },
   "plugins": {
