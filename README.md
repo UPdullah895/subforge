@@ -256,6 +256,8 @@ subforge/
 
 ## Roadmap
 
+The full, research-backed product plan (market, user pain, competitor gaps, phases, business model) is in **[docs/ROADMAP.md](docs/ROADMAP.md)** — Arabic edition: **[docs/ROADMAP.ar.md](docs/ROADMAP.ar.md)**, evidence appendix: **[docs/research/2026-12-subtitle-market.md](docs/research/2026-12-subtitle-market.md)**.
+
 | Goal | Status |
 |---|---|
 | Foundation — scaffold, track enum, single-file extraction | ✅ Done |

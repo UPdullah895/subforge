@@ -35,7 +35,7 @@ Everything below is off until a policy file exists. A fresh server plans nothing
 | `recursive` | Descend into `Series/Season 01/`. Default `true`. |
 | `policy.target_languages` | Languages the library should end up with. Empty = nothing to do. |
 | `policy.prefer_human_subtitle` | Search the providers before machine-translating. Default `true`. Needs a provider key (below); with none, the search answers "nothing found" and translation runs — a log line, not an error. |
-| `policy.translate_engine` | `ollama`, `openai`, `opencode`, `libretranslate`, `deepl`, `google`. Unset = the saved config's engine, then Ollama. |
+| `policy.translate_engine` | `ollama`, `openai`, `opencode`, `gemini`, `libretranslate`, `deepl`, `google`. Unset = the saved config's engine, then Ollama. |
 | `policy.delete_source_after_mux` | Remove the external subtitle **after** a verified mux. Default `false`. |
 | `policy.dry_run` | Log the plan, touch nothing. Default `true` — so a new library is never modified before you have read a plan. |
 | `policy.rule_profile` | `off` (default), `netflix_adult`, `netflix_kids`, `bbc`. |
