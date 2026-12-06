@@ -63,18 +63,23 @@ pub async fn test_provider_config(
                 .map_err(|e| e.to_string()),
             None => Err("No OpenAI API key configured".to_string()),
         },
-        "opencode" => match pick(config.opencode_api_key) {
-            Some(key) => match translate_tools::detect_opencode_models(Some(&key)).await {
-                Ok(models) => match models.iter().find(|model| model.free) {
-                    Some(model) => translate_tools::test_opencode_key(&key, &model.id)
-                        .await
-                        .map_err(|e| e.to_string()),
-                    None => Err("OpenCode Zen lists no free chat model right now".to_string()),
+        "opencode" => {
+            if translate_tools::find_opencode_cli().is_some() {
+                return Ok(StatusCode::OK);
+            }
+            match pick(config.opencode_api_key) {
+                Some(key) => match translate_tools::detect_opencode_models(Some(&key)).await {
+                    Ok(models) => match models.iter().find(|model| model.free) {
+                        Some(model) => translate_tools::test_opencode_key(&key, &model.id)
+                            .await
+                            .map_err(|e| e.to_string()),
+                        None => Err("OpenCode Zen lists no free chat model right now".to_string()),
+                    },
+                    Err(e) => Err(e.to_string()),
                 },
-                Err(e) => Err(e.to_string()),
-            },
-            None => Err("No OpenCode Zen API key configured".to_string()),
-        },
+                None => Err("No OpenCode Zen API key configured".to_string()),
+            }
+        }
         "google" => match pick(config.google_translate_api_key) {
             Some(key) => translate_tools::test_google_key(&key)
                 .await

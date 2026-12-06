@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from "vue";
+import { computed, watch, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { useAppStore } from "./stores/appStore";
 import { useToastStore } from "./stores/toastStore";
@@ -24,9 +24,9 @@ import SettingsView from "./views/SettingsView.vue";
 
 const appStore = useAppStore();
 const { locale, t } = useI18n();
-const currentView = ref<"subtitle" | "audio" | "batch" | "transcribe" | "translate" | "settings">(
-  "subtitle"
-);
+// The view lives in the store so a failed translation can send the user to
+// Speech to Text with the file already selected.
+const currentView = computed(() => appStore.view);
 
 // style.css themes via a [data-theme="light"] selector on the root element —
 // this is the only place that attribute gets set from app state.
@@ -98,7 +98,7 @@ onUnmounted(() => {
     <UpdateBanner />
     <DependencyDialog />
     <div class="flex flex-1 min-h-0">
-      <AppSidebar :current="currentView" @navigate="currentView = $event" />
+      <AppSidebar :current="currentView" @navigate="appStore.navigate($event)" />
       <main class="flex-1 min-w-0 overflow-hidden">
         <SubtitleView v-if="currentView === 'subtitle'" />
         <AudioView v-else-if="currentView === 'audio'" />

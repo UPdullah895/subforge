@@ -620,7 +620,13 @@ onMounted(async () => {
 
             <!-- OpenCode Zen -->
             <div v-else-if="provider.id === 'opencode'" class="space-y-3">
-              <div>
+              <div
+                v-if="translateStore.opencodeCli"
+                class="p-3 rounded-lg bg-success/10 border border-success/25 text-xs text-text-primary"
+              >
+                {{ t("translate.opencodeCliReady", { version: translateStore.opencodeCli.version || "" }) }}
+              </div>
+              <div v-else>
                 <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.apiKey") }}</label>
                 <SecretField
                   v-model="translateStore.opencodeKey"
@@ -628,6 +634,7 @@ onMounted(async () => {
                   :placeholder="t('translate.opencodePlaceholder')"
                 />
                 <p class="mt-1 text-xs text-text-muted">{{ t("translate.opencodeKeyHint") }}</p>
+                <p class="mt-1 text-xs text-warning">{{ t("translate.opencodeCliMissing") }}</p>
               </div>
               <div>
                 <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.modelLabel") }}</label>
@@ -644,8 +651,13 @@ onMounted(async () => {
                       v-for="model in translateStore.opencodeModels"
                       :key="model.id"
                       :value="model.id"
+                      :disabled="model.free && !translateStore.opencodeCli"
                     >
-                      {{ model.name }}{{ model.free ? ` · ${t("translate.opencodeFree")}` : "" }}
+                      {{ model.name }}{{ model.free ? ` · ${t("translate.opencodeFree")}` : "" }}{{
+                        model.free && !translateStore.opencodeCli
+                          ? ` · ${t("translate.opencodeFreeNeedsCli")}`
+                          : ""
+                      }}
                     </option>
                   </select>
                   <button

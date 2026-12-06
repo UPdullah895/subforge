@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { open } from "../utils/dialog";
 
@@ -37,6 +37,17 @@ const transcribeStore = useTranscribeStore();
 const appStore = useAppStore();
 
 const selectedFiles = ref<string[]>([]);
+
+// A video with no subtitle track is sent here from the translate wizard: preload
+// it so the fix is one click, not "now find the file again".
+function takePendingTranscribeFile() {
+  const path = appStore.pendingTranscribeFile;
+  if (!path) return;
+  if (!selectedFiles.value.includes(path)) selectedFiles.value.push(path);
+  appStore.pendingTranscribeFile = null;
+}
+onMounted(takePendingTranscribeFile);
+watch(() => appStore.pendingTranscribeFile, takePendingTranscribeFile);
 const selectedModel = ref("tiny");
 const selectedDevice = ref("auto");
 const language = ref("");

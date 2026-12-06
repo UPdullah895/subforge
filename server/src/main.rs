@@ -198,6 +198,10 @@ fn api_routes() -> Router<AppState> {
             "/translate/detect/opencode",
             post(routes::translate::detect_opencode_models),
         )
+        .route(
+            "/translate/detect/opencode/cli",
+            post(routes::translate::detect_opencode_cli),
+        )
         .route("/translate", post(routes::translate::translate_subtitles))
         .route(
             "/translate/pipeline",

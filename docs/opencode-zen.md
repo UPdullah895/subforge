@@ -7,13 +7,17 @@ key that user saved in Settings (kept in the OS keyring).
 
 ## Why this is a normal integration
 
-- OpenCode Zen is documented as a model provider ("works like any other provider
-  in OpenCode") with a public model catalog and an OpenAI-compatible
-  `chat/completions` endpoint. We call exactly those documented endpoints.
-- The catalog at `GET https://opencode.ai/zen/v1/models` marks each model's
-  price. SubForge reads it at runtime, so it does not clone or redistribute
-  anything, and does not have to guess which models are free.
-- The free models still require an account key; SubForge never bypasses that.
+- OpenCode Zen is documented as a model provider with a public model catalog and an
+  OpenAI-compatible `chat/completions` endpoint. SubForge calls those documented
+  endpoints for paid models.
+- **Free models are different:** OpenCode's docs state that "free-tier chat models
+  require OpenCode; use paid models or Go from other clients." SubForge therefore
+  does not call them over the API. It runs them through the user's own installed
+  `opencode` CLI, which *is* the OpenCode client. That respects the restriction
+  instead of spoofing a client identity.
+- The catalog at `GET https://opencode.ai/zen/v1/models` marks each model's price.
+  SubForge reads it at runtime, so it does not clone or redistribute anything, and
+  free models are only selectable when the CLI is present.
 - OpenCode's open-source agent is MIT. SubForge does not embed it, so GPL-3.0
   and MIT do not interact here.
 
@@ -40,13 +44,11 @@ substance:
 
 - Never commit a Zen key, never embed one in a release, never add a "free tier"
   that uses the maintainer's key on behalf of users.
-- Keep calling only the documented endpoints; do not scrape the web UI or work
-  around auth or rate limits.
-- Do not present SubForge as endorsed by OpenCode; "OpenCode Zen" is used as the
-  provider's name only.
-- Free model availability is not a promise. The UI reads the live list and falls
-  back to a saved model id, which is why a vanished model shows a clear error
-  instead of a hard-coded failure.
+- Keep calling only the documented endpoints and the official CLI; do not scrape
+  the web UI, spoof the OpenCode client, or work around auth or rate limits.
+- Free model availability is not a promise. The UI reads the live list, only offers
+  free models when the CLI is installed, and falls back to a saved model id, which
+  is why a vanished model shows a clear error instead of a hard-coded failure.
 
 If OpenCode changes its terms so that an API client like this is no longer
 permitted, the engine can be removed without touching the other providers: the

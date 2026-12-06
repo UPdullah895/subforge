@@ -56,10 +56,17 @@ export interface ToolRegistry {
   ffprobe: ToolInfo;
 }
 
+export type ViewName = "subtitle" | "audio" | "batch" | "transcribe" | "translate" | "settings";
+
 export const useAppStore = defineStore("app", () => {
   const theme = ref("dark");
   const language = ref<Language>("en");
   const sidebarCollapsed = ref(false);
+  /** The view being shown; lives here so a failure on one page can send the
+   * user to the page that fixes it (e.g. a subtitle-less file → transcribe). */
+  const view = ref<ViewName>("subtitle");
+  /** A file another view asked the transcribe page to open. */
+  const pendingTranscribeFile = ref<string | null>(null);
   const toolRegistry = ref<ToolRegistry | null>(null);
   const toolStatus = ref<ToolStatus[]>([]);
   const config = ref<AppConfig | null>(null);
@@ -129,10 +136,22 @@ export const useAppStore = defineStore("app", () => {
     sidebarCollapsed.value = !sidebarCollapsed.value;
   }
 
+  function navigate(next: ViewName) {
+    view.value = next;
+  }
+
+  /** Sends a video to Speech to Text, which is what a subtitle-less file needs. */
+  function openInTranscribe(path: string) {
+    pendingTranscribeFile.value = path;
+    view.value = "transcribe";
+  }
+
   return {
     theme,
     language,
     sidebarCollapsed,
+    view,
+    pendingTranscribeFile,
     toolRegistry,
     toolStatus,
     config,
@@ -145,5 +164,7 @@ export const useAppStore = defineStore("app", () => {
     toggleTheme,
     setLanguage,
     toggleSidebar,
+    navigate,
+    openInTranscribe,
   };
 });

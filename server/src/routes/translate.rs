@@ -95,6 +95,12 @@ pub async fn detect_libretranslate(
     }
 }
 
+/// Whether the server host has an `opencode` CLI; the browser UI uses it to
+/// decide whether free models are selectable.
+pub async fn detect_opencode_cli() -> Json<Option<translate::OpencodeCli>> {
+    Json(translate::detect_opencode_cli().await)
+}
+
 #[derive(Deserialize)]
 pub struct OpencodeDetectRequest {
     pub api_key: Option<String>,

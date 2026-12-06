@@ -28,6 +28,12 @@ export interface ZenModel {
   context?: number | null;
 }
 
+/** The locally installed OpenCode CLI, which is allowed to use free models. */
+export interface OpencodeCli {
+  path: string;
+  version?: string | null;
+}
+
 export type EngineType = "ollama" | "libretranslate" | "deepl" | "openai" | "opencode" | "google";
 
 /**
@@ -102,6 +108,7 @@ export const useTranslateStore = defineStore("translate", () => {
   const opencodeModel = ref("");
   const opencodeModels = ref<ZenModel[]>([]);
   const opencodeDetecting = ref(false);
+  const opencodeCli = ref<OpencodeCli | null>(null);
   const googleApiKey = ref("");
   const {
     jobs,
@@ -195,18 +202,33 @@ export const useTranslateStore = defineStore("translate", () => {
     }
   }
 
+  async function refreshOpencodeCli() {
+    try {
+      opencodeCli.value = await apiInvoke<OpencodeCli | null>("detect_opencode_cli");
+    } catch {
+      opencodeCli.value = null;
+    }
+    return opencodeCli.value;
+  }
+
   async function detectOpencodeModels() {
     error.value = null;
     opencodeDetecting.value = true;
     try {
+      // The CLI decides whether the free models can be used at all: OpenCode
+      // only lets its own client call them, so the HTTP API serves paid models.
+      await refreshOpencodeCli();
       const models = await apiInvoke<ZenModel[]>("detect_opencode_models", {
         apiKey: opencodeKey.value || null,
       });
       opencodeModels.value = models;
-      // Keep the saved choice when it still exists; otherwise fall back to the
-      // first free model, so a free model is what a fresh install uses.
+      // Keep the saved choice when it still exists; otherwise prefer a free
+      // model through the CLI, a paid one through the API.
       if (!models.some((model) => model.id === opencodeModel.value)) {
-        opencodeModel.value = models.find((model) => model.free)?.id ?? models[0]?.id ?? "";
+        const preferred = opencodeCli.value
+          ? models.find((model) => model.free)
+          : models.find((model) => !model.free);
+        opencodeModel.value = (preferred ?? models[0])?.id ?? "";
       }
       return models.length > 0;
     } catch (e) {
@@ -281,6 +303,7 @@ export const useTranslateStore = defineStore("translate", () => {
     opencodeModel,
     opencodeModels,
     opencodeDetecting,
+    opencodeCli,
     googleApiKey,
     error,
     jobs,
@@ -289,6 +312,7 @@ export const useTranslateStore = defineStore("translate", () => {
     detectOllama,
     detectLibreTranslate,
     detectOpencodeModels,
+    refreshOpencodeCli,
     startTranslation,
     updateJobProgress,
     completeJob,

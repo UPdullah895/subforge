@@ -1,10 +1,13 @@
 //! Online translation providers (Ollama, LibreTranslate, DeepL, OpenAI,
-//! Google). This is the single shared copy; it never reads application
-//! config and never shells out. Subtitle extraction/rebuild lives in
-//! [`crate::lines`].
+//! Google, OpenCode Zen). This is the single shared copy; it never reads
+//! application config. OpenCode Zen can run two ways: through the HTTP API
+//! (paid models, user key) or through an installed `opencode` CLI, which is the
+//! only client OpenCode allows to use its free models.
 
 use crate::lines::SubtitleLine;
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::Duration;
 use thiserror::Error;
 
@@ -752,7 +755,229 @@ pub async fn translate_opencode(
     source: &str,
     target: &str,
 ) -> Result<Vec<String>, TranslateError> {
+    // OpenCode's terms only let its own client use the free models, so a local
+    // CLI — when present — is both the intended and the only working route for
+    // them. Paid models still work through the API with the user's key.
+    if let Some(cli) = find_opencode_cli() {
+        return translate_opencode_cli(&cli, model, lines, source, target).await;
+    }
     translate_opencode_with_base(OPENCODE_ZEN_BASE, api_key, model, lines, source, target).await
+}
+
+/// A locally installed OpenCode CLI, as found by [`detect_opencode_cli`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OpencodeCli {
+    pub path: String,
+    pub version: Option<String>,
+}
+
+/// Executable names to look for, per platform.
+fn opencode_bin_names() -> &'static [&'static str] {
+    if cfg!(windows) {
+        &["opencode.exe", "opencode.cmd", "opencode"]
+    } else {
+        &["opencode"]
+    }
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+/// Finds `opencode` on `PATH`, then in the places the official installer and
+/// the common Node package managers put it. `SUBFORGE_OPENCODE_BIN` overrides
+/// the search (and lets tests point at a stub); `SUBFORGE_DISABLE_OPENCODE_CLI`
+/// forces the HTTP API instead.
+pub fn find_opencode_cli() -> Option<PathBuf> {
+    if std::env::var_os("SUBFORGE_DISABLE_OPENCODE_CLI").is_some() {
+        return None;
+    }
+    if let Some(explicit) = std::env::var_os("SUBFORGE_OPENCODE_BIN") {
+        let path = PathBuf::from(explicit);
+        return is_executable_file(&path).then_some(path);
+    }
+
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            for name in opencode_bin_names() {
+                let candidate = dir.join(name);
+                if is_executable_file(&candidate) {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    let candidates = [
+        home.join(".local/bin/opencode"),
+        home.join(".local/share/mise/shims/opencode"),
+        home.join(".bun/bin/opencode"),
+        home.join(".npm-global/bin/opencode"),
+        home.join(".opencode/bin/opencode"),
+        PathBuf::from("/usr/local/bin/opencode"),
+        PathBuf::from("/opt/homebrew/bin/opencode"),
+    ];
+    candidates.into_iter().find(|path| is_executable_file(path))
+}
+
+pub async fn detect_opencode_cli() -> Option<OpencodeCli> {
+    let path = find_opencode_cli()?;
+    let output = tokio::process::Command::new(&path)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .output()
+        .await
+        .ok()?;
+    let version = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .next()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string);
+    Some(OpencodeCli {
+        path: path.to_string_lossy().into_owned(),
+        version,
+    })
+}
+
+/// Translate one batch through `opencode run`. The CLI is the OpenCode client,
+/// so the free models work here even though the same models are rejected for
+/// third-party API callers.
+pub async fn translate_opencode_cli(
+    cli: &Path,
+    model: &str,
+    lines: &[SubtitleLine],
+    source: &str,
+    target: &str,
+) -> Result<Vec<String>, TranslateError> {
+    if model.trim().is_empty() {
+        return Err(TranslateError::Fatal(
+            "opencode_model_required: choose an OpenCode model".to_string(),
+        ));
+    }
+    let target_label = lang_label(target);
+    let source_label = lang_label(source);
+    let prompt = translation_prompt(
+        &source_label,
+        &target_label,
+        &lines_as_json(lines),
+        lines.len(),
+    );
+    let model_id = if model.starts_with("opencode/") {
+        model.to_string()
+    } else {
+        format!("opencode/{model}")
+    };
+
+    let mut command = tokio::process::Command::new(cli);
+    command
+        .arg("run")
+        .arg("--format")
+        .arg("json")
+        .arg("--archived")
+        .arg("--model")
+        .arg(&model_id)
+        .arg(&prompt)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .current_dir(std::env::temp_dir())
+        .kill_on_drop(true);
+
+    let output = tokio::time::timeout(Duration::from_secs(300), command.output())
+        .await
+        .map_err(|_| {
+            TranslateError::Fatal(
+                "opencode_cli_timeout: the OpenCode CLI did not answer within 5 minutes"
+                    .to_string(),
+            )
+        })??;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() {
+        let detail = stderr
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .last()
+            .unwrap_or("no error output")
+            .trim();
+        let lower = detail.to_lowercase();
+        if lower.contains("auth") || lower.contains("login") || lower.contains("credential") {
+            return Err(TranslateError::Fatal(format!(
+                "opencode_auth: the OpenCode CLI is not signed in ({detail})"
+            )));
+        }
+        return Err(TranslateError::Api(format!(
+            "OpenCode CLI failed ({}): {detail}",
+            output.status
+        )));
+    }
+
+    // `--format json` writes one JSON event per line. Only `text` parts are the
+    // answer; step/tool/reasoning events are ignored.
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut text = String::new();
+    let mut reported_error: Option<String> = None;
+    for line in stdout.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        match event.get("type").and_then(|t| t.as_str()) {
+            Some("text") => {
+                if let Some(part) = event["part"]["text"].as_str() {
+                    text.push_str(part);
+                }
+            }
+            Some("error") => {
+                reported_error = event["error"]["data"]["message"]
+                    .as_str()
+                    .or_else(|| event["error"]["message"].as_str())
+                    .map(str::to_string)
+                    .or_else(|| Some(line.to_string()));
+            }
+            _ => {}
+        }
+    }
+
+    if text.trim().is_empty() {
+        let detail = reported_error.unwrap_or_else(|| {
+            stderr
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .last()
+                .unwrap_or("no output")
+                .trim()
+                .to_string()
+        });
+        return Err(TranslateError::Api(format!(
+            "OpenCode CLI returned no text (model '{model_id}'): {detail}"
+        )));
+    }
+
+    parse_ollama_translations(&text, lines.len()).map_err(|err| {
+        TranslateError::Api(format!(
+            "OpenCode CLI returned an unparseable response from '{model_id}': {err}"
+        ))
+    })
 }
 
 pub(crate) async fn translate_opencode_with_base(
@@ -1511,5 +1736,93 @@ mod opencode_zen_tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("rejected the API key"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod opencode_cli_tests {
+    use super::{translate_opencode_cli, TranslateError};
+    use crate::lines::SubtitleLine;
+    use std::io::Write;
+
+    fn lines(n: usize) -> Vec<SubtitleLine> {
+        (0..n)
+            .map(|i| SubtitleLine {
+                id: i,
+                start: 0,
+                end: 1000,
+                text: format!("line {i}"),
+            })
+            .collect()
+    }
+
+    fn stub(name: &str, body: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "subforge-opencode-{name}-{}.sh",
+            std::process::id()
+        ));
+        let mut file = std::fs::File::create(&path).unwrap();
+        writeln!(file, "#!/bin/sh\n{body}").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        path
+    }
+
+    #[tokio::test]
+    async fn reads_text_events_from_the_cli() {
+        let script = stub(
+            "ok",
+            "echo '{\"type\":\"step_start\",\"part\":{}}'\n\
+             echo '{\"type\":\"text\",\"part\":{\"text\":\"[\\\"Hola\\\", \\\"Adios\\\"]\"}}'",
+        );
+        let out =
+            translate_opencode_cli(&script, "deepseek-v4.1-flash-free", &lines(2), "en", "es")
+                .await
+                .unwrap();
+        assert_eq!(out, vec!["Hola", "Adios"]);
+        let _ = std::fs::remove_file(script);
+    }
+
+    #[tokio::test]
+    async fn a_signed_out_cli_is_reported_as_an_auth_error() {
+        let script = stub(
+            "auth",
+            "echo 'not logged in, run opencode auth login' >&2\nexit 1",
+        );
+        let err =
+            translate_opencode_cli(&script, "deepseek-v4.1-flash-free", &lines(1), "en", "ar")
+                .await
+                .unwrap_err();
+        assert!(matches!(err, TranslateError::Fatal(_)), "{err:?}");
+        assert!(err.to_string().starts_with("opencode_auth:"), "{err}");
+        let _ = std::fs::remove_file(script);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a signed-in OpenCode CLI and network access"]
+    async fn live_cli_translation_works() {
+        let Some(_) = super::find_opencode_cli() else {
+            eprintln!("no opencode CLI installed; skipping");
+            return;
+        };
+        let out = super::translate_opencode("", "deepseek-v4.1-flash-free", &lines(2), "en", "ar")
+            .await
+            .unwrap();
+        assert_eq!(out.len(), 2);
+        assert!(out.iter().any(|line| !line.trim().is_empty()));
+    }
+
+    #[tokio::test]
+    async fn an_empty_answer_is_an_api_error_with_the_model_named() {
+        let script = stub("empty", "exit 0");
+        let err = translate_opencode_cli(&script, "free-model", &lines(1), "en", "ar")
+            .await
+            .unwrap_err();
+        assert!(matches!(err, TranslateError::Api(_)), "{err:?}");
+        assert!(err.to_string().contains("opencode/free-model"), "{err}");
+        let _ = std::fs::remove_file(script);
     }
 }

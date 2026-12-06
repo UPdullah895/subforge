@@ -37,6 +37,13 @@ pub struct LibreInfo {
     pub languages: Vec<translate::LibreLanguage>,
 }
 
+/// Whether an `opencode` CLI is installed, and where. With the CLI the free
+/// models work; without it only paid models do.
+#[tauri::command]
+pub async fn detect_opencode_cli() -> Option<translate::OpencodeCli> {
+    translate::detect_opencode_cli().await
+}
+
 /// The OpenCode Zen catalog, read live. Keys are never returned; the list is
 /// public, so the picker works before a key is saved.
 #[tauri::command]

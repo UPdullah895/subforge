@@ -61,6 +61,11 @@ pub async fn test_provider_config(
                 .map_err(|e| e.to_string())
         }
         "opencode" => {
+            // A local CLI needs no key at all: it is the OpenCode client, and
+            // it is the only route to the free models.
+            if translate_tools::find_opencode_cli().is_some() {
+                return Ok(());
+            }
             let key = pick(config.opencode_api_key)
                 .ok_or_else(|| "No OpenCode Zen API key configured".to_string())?;
             // `/models` is public, so fetching it proves nothing about the key.

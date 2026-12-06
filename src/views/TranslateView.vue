@@ -447,7 +447,13 @@ onUnmounted(() => {
         <!-- OpenCode Zen Settings -->
         <div v-else-if="translateStore.selectedEngine === 'opencode'" class="space-y-3">
           <h2 class="text-sm font-semibold text-text-primary uppercase tracking-wide">{{ t("translate.opencodeSection") }}</h2>
-          <div>
+          <div
+            v-if="translateStore.opencodeCli"
+            class="p-3 rounded-lg bg-success/10 border border-success/25 text-xs text-text-primary"
+          >
+            {{ t("translate.opencodeCliReady", { version: translateStore.opencodeCli.version || "" }) }}
+          </div>
+          <div v-else>
             <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.apiKey") }}</label>
             <input
               v-model="translateStore.opencodeKey"
@@ -456,6 +462,7 @@ onUnmounted(() => {
               class="w-full px-4 py-2.5 rounded-lg bg-bg-secondary border border-border text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-accent"
             />
             <p class="text-xs text-text-muted mt-1">{{ t("translate.opencodeKeyHint") }}</p>
+            <p class="text-xs text-warning mt-1">{{ t("translate.opencodeCliMissing") }}</p>
           </div>
           <div>
             <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.modelLabel") }}</label>
@@ -471,8 +478,13 @@ onUnmounted(() => {
                   v-for="model in translateStore.opencodeModels"
                   :key="model.id"
                   :value="model.id"
+                  :disabled="model.free && !translateStore.opencodeCli"
                 >
-                  {{ model.name }}{{ model.free ? ` · ${t("translate.opencodeFree")}` : "" }}
+                  {{ model.name }}{{ model.free ? ` · ${t("translate.opencodeFree")}` : "" }}{{
+                    model.free && !translateStore.opencodeCli
+                      ? ` · ${t("translate.opencodeFreeNeedsCli")}`
+                      : ""
+                  }}
                 </option>
               </select>
               <button

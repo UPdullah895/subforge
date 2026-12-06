@@ -118,6 +118,8 @@ interface FileJob {
   progress: number;
   message?: string;
   paused: boolean;
+  /** No subtitle track: the fix is Speech to Text, not another engine. */
+  needsTranscription?: boolean;
 }
 
 const fileJobs = ref<FileJob[]>([]);
@@ -130,7 +132,8 @@ const providerOptions = computed(() => {
   if (libreAvailable.value) list.push({ id: "libretranslate", label: "LibreTranslate" });
   if (translateStore.deeplKey) list.push({ id: "deepl", label: "DeepL" });
   if (translateStore.openaiKey) list.push({ id: "openai", label: "OpenAI" });
-  if (translateStore.opencodeKey) list.push({ id: "opencode", label: "OpenCode Zen" });
+  if (translateStore.opencodeCli || translateStore.opencodeKey)
+    list.push({ id: "opencode", label: "OpenCode Zen" });
   if (translateStore.googleApiKey) list.push({ id: "google", label: "Google Translate" });
   return list;
 });
@@ -226,6 +229,9 @@ watch(
     if (newProvider === "deepl") {
       targetLangs.value = targetLangs.value.filter((lang) => isDeeplSupported(lang));
     }
+    if (newProvider === "opencode" && translateStore.opencodeModels.length === 0) {
+      void translateStore.detectOpencodeModels();
+    }
   }
 );
 
@@ -251,6 +257,7 @@ watch(
     const [ollama, libre] = await Promise.all([
       translateStore.detectOllama(),
       translateStore.detectLibreTranslate(),
+      translateStore.refreshOpencodeCli(),
     ]);
     ollamaAvailable.value = ollama;
     libreAvailable.value = libre;
@@ -261,6 +268,9 @@ watch(
       provider.value = preferred;
     } else if (providerOptions.value.length > 0) {
       provider.value = providerOptions.value[0].id;
+    }
+    if (provider.value === "opencode" && translateStore.opencodeModels.length === 0) {
+      void translateStore.detectOpencodeModels();
     }
   },
   { immediate: true }
@@ -283,6 +293,12 @@ function findSubtitleTrack(path: string): number | null {
     subs.filter((tr) => aliases.includes((tr.properties?.language || "").toLowerCase()))
   )[0];
   return (matching ?? subs[0]).id;
+}
+
+/** A subtitle-less file cannot be translated; send it where it can be fixed. */
+function sendToTranscribe(job: FileJob) {
+  appStore.openInTranscribe(job.path);
+  close();
 }
 
 async function persistDefaults() {
@@ -406,7 +422,8 @@ async function startPipeline() {
     const trackId = findSubtitleTrack(job.path);
     if (trackId === null) {
       job.stage = "error";
-      job.message = t("autoTranslate.noSubtitleTrack");
+      job.message = t("autoTranslate.noSubtitleTrackUseTranscribe");
+      job.needsTranscription = true;
       continue;
     }
 
@@ -501,16 +518,62 @@ async function stopJob(job: FileJob) {
           {{ t("autoTranslate.noProviders") }}
         </div>
         <template v-else>
-          <div>
-            <label class="block text-xs font-medium text-text-secondary mb-1.5">{{
-              t("autoTranslate.provider")
-            }}</label>
-            <select
-              v-model="provider"
-              class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
-            >
-              <option v-for="p in providerOptions" :key="p.id" :value="p.id">{{ p.label }}</option>
-            </select>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-text-secondary mb-1.5">{{
+                t("autoTranslate.provider")
+              }}</label>
+              <select
+                v-model="provider"
+                class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+              >
+                <option v-for="p in providerOptions" :key="p.id" :value="p.id">{{ p.label }}</option>
+              </select>
+            </div>
+            <div v-if="provider === 'opencode'">
+              <label class="block text-xs font-medium text-text-secondary mb-1.5">{{
+                t("translate.modelLabel")
+              }}</label>
+              <select
+                v-model="translateStore.opencodeModel"
+                data-testid="batch-opencode-model"
+                class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+              >
+                <option v-if="translateStore.opencodeModels.length === 0" value="">
+                  {{ t("translate.opencodePickModel") }}
+                </option>
+                <option
+                  v-for="model in translateStore.opencodeModels"
+                  :key="model.id"
+                  :value="model.id"
+                  :disabled="model.free && !translateStore.opencodeCli"
+                >
+                  {{ model.name }}{{ model.free ? ` · ${t("translate.opencodeFree")}` : "" }}{{
+                    model.free && !translateStore.opencodeCli
+                      ? ` · ${t("translate.opencodeFreeNeedsCli")}`
+                      : ""
+                  }}
+                </option>
+              </select>
+              <p class="mt-1 text-xs text-text-muted">
+                {{
+                  translateStore.opencodeCli
+                    ? t("translate.opencodeCliReady", {
+                        version: translateStore.opencodeCli.version || "",
+                      })
+                    : t("translate.opencodeCliMissing")
+                }}
+              </p>
+            </div>
+            <div v-else-if="provider === 'openai'">
+              <label class="block text-xs font-medium text-text-secondary mb-1.5">{{
+                t("translate.modelName")
+              }}</label>
+              <input
+                v-model="translateStore.openaiModel"
+                class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+              />
+            </div>
           </div>
 
           <div class="mt-4">
@@ -663,6 +726,13 @@ async function stopJob(job: FileJob) {
             />
           </div>
           <p v-if="job.message" class="text-xs text-text-muted mt-1.5">{{ job.message }}</p>
+          <button
+            v-if="job.needsTranscription"
+            class="mt-2 inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90"
+            @click="sendToTranscribe(job)"
+          >
+            {{ t("autoTranslate.openInTranscribe") }}
+          </button>
         </div>
       </div>
     </div>

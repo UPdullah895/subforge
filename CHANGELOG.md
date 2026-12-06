@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.4.1] - 2026-12-06
+
+### Fixed
+- **OpenCode Zen free models were unusable through the API.** OpenCode's docs are explicit: "free-tier chat models require OpenCode; use paid models or Go from other clients." Every free model therefore answered 429 no matter which one was picked. SubForge now runs free-model batches through the locally installed `opencode` CLI (auto-detected in `PATH`, mise, bun/npm and the official installer paths), which is the OpenCode client and needs no API key; the HTTP API stays for paid models with a key. Free models are marked **needs the OpenCode CLI** and cannot be selected when it is absent, so the picker no longer offers a route that is guaranteed to fail.
+- **No model choice in the batch wizard.** The auto-translate dialog now has a model selector next to the provider for OpenCode (the live catalog) and OpenAI (model name), and remembers the choice.
+- **A subtitle-less video dead-ended the batch wizard.** It now says the file is audio-only and offers **Open in Speech to Text**, which closes the dialog and opens the transcribe page with that video already selected — the workflow that actually produces a subtitle to translate. The earlier `No subtitle track found` message remains for direct API users.
+- The 429 message no longer calls the API restriction a temporary rate limit; it explains that free models run through the OpenCode client and points at the CLI or a paid model.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added
