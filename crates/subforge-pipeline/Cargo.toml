@@ -1,6 +1,6 @@
 [package]
 name = "subforge-pipeline"
-version = "0.4.2"
+version = "0.4.3"
 description = "Library pipeline for SubForge: what an episode still needs, and in what order"
 authors = ["UPdullah895"]
 license = "GPL-3.0-only"

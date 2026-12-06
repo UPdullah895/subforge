@@ -80,6 +80,12 @@ pub async fn test_provider_config(
                 None => Err("No OpenCode Zen API key configured".to_string()),
             }
         }
+        "gemini" => match pick(config.gemini_api_key) {
+            Some(key) => translate_tools::test_gemini_key(&key)
+                .await
+                .map_err(|e| e.to_string()),
+            None => Err("No Gemini API key configured".to_string()),
+        },
         "google" => match pick(config.google_translate_api_key) {
             Some(key) => translate_tools::test_google_key(&key)
                 .await

@@ -30,6 +30,7 @@ import {
   Key,
   Zap,
   Sparkles,
+  Gem,
   Info,
   HelpCircle,
   ChevronDown,
@@ -76,6 +77,7 @@ const engines: { id: EngineType; icon: typeof Brain }[] = [
   { id: "deepl", icon: Zap },
   { id: "openai", icon: Key },
   { id: "opencode", icon: Sparkles },
+  { id: "gemini", icon: Gem },
   { id: "google", icon: Globe2 },
 ];
 
@@ -85,6 +87,7 @@ const engineKeyPrefix: Record<EngineType, string> = {
   deepl: "deepl",
   openai: "openai",
   opencode: "opencode",
+  gemini: "gemini",
   google: "google",
 };
 
@@ -169,6 +172,8 @@ async function probeSelectedEngine() {
     await translateStore.detectLibreTranslate();
   } else if (translateStore.selectedEngine === "opencode") {
     await translateStore.detectOpencodeModels();
+  } else if (translateStore.selectedEngine === "gemini" && translateStore.geminiKey) {
+    await translateStore.detectGeminiModels();
   }
   // deepl and openai need no detection probe
 }
@@ -502,6 +507,51 @@ onUnmounted(() => {
               {{ t("translate.opencodeNoModels") }}
             </p>
             <p v-else class="text-xs text-text-muted mt-1">{{ t("translate.opencodePrivacy") }}</p>
+          </div>
+        </div>
+
+        <!-- Google Gemini Settings -->
+        <div v-else-if="translateStore.selectedEngine === 'gemini'" class="space-y-3">
+          <h2 class="text-sm font-semibold text-text-primary uppercase tracking-wide">{{ t("translate.geminiSection") }}</h2>
+          <div>
+            <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.apiKey") }}</label>
+            <input
+              v-model="translateStore.geminiKey"
+              type="password"
+              :placeholder="t('translate.geminiPlaceholder')"
+              class="w-full px-4 py-2.5 rounded-lg bg-bg-secondary border border-border text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-accent"
+            />
+            <p class="text-xs text-text-muted mt-1">{{ t("translate.geminiKeyHint") }}</p>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.modelLabel") }}</label>
+            <div class="flex items-center gap-2">
+              <select
+                v-model="translateStore.geminiModel"
+                class="flex-1 px-4 py-2.5 rounded-lg bg-bg-secondary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+              >
+                <option v-if="translateStore.geminiModels.length === 0" value="">
+                  {{ t("translate.geminiPickModel") }}
+                </option>
+                <option v-for="model in translateStore.geminiModels" :key="model.id" :value="model.id">
+                  {{ model.name }}{{ model.free ? ` · ${t("translate.geminiFree")}` : "" }}
+                </option>
+              </select>
+              <button
+                class="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-bg-tertiary text-text-primary hover:bg-bg-hover transition-colors shrink-0"
+                :title="t('translate.geminiRefresh')"
+                @click="translateStore.detectGeminiModels"
+              >
+                <RefreshCw class="w-4 h-4" :class="{ 'animate-spin': translateStore.geminiDetecting }" />
+              </button>
+            </div>
+            <p v-if="translateStore.geminiDetecting && translateStore.geminiModels.length === 0" class="text-xs text-text-secondary mt-1">
+              {{ t("translate.detectingModels") }}
+            </p>
+            <p v-else-if="translateStore.geminiModels.length === 0" class="text-xs text-warning mt-1">
+              {{ t("translate.geminiNoModels") }}
+            </p>
+            <p v-else class="text-xs text-text-muted mt-1">{{ t("translate.geminiPrivacy") }}</p>
           </div>
         </div>
 

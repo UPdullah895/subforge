@@ -81,6 +81,13 @@ pub async fn test_provider_config(
                 None => Err("OpenCode Zen lists no free chat model right now".to_string()),
             }
         }
+        "gemini" => {
+            let key = pick(config.gemini_api_key)
+                .ok_or_else(|| "No Gemini API key configured".to_string())?;
+            translate_tools::test_gemini_key(&key)
+                .await
+                .map_err(|e| e.to_string())
+        }
         "google" => {
             let key = pick(config.google_translate_api_key)
                 .ok_or_else(|| "No Google Translate API key configured".to_string())?;

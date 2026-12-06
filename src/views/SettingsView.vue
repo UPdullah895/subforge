@@ -74,7 +74,7 @@ onBeforeUnmount(() => {
   if (autoSavedTimer) clearTimeout(autoSavedTimer);
 });
 
-type ProviderId = "tmdb" | "tvmaze" | "deepl" | "openai" | "opencode" | "google" | "ollama";
+type ProviderId = "tmdb" | "tvmaze" | "deepl" | "openai" | "opencode" | "gemini" | "google" | "ollama";
 
 const providers: { id: ProviderId; label: string; hasKey: boolean }[] = [
   { id: "tmdb", label: "TMDB", hasKey: true },
@@ -82,6 +82,7 @@ const providers: { id: ProviderId; label: string; hasKey: boolean }[] = [
   { id: "deepl", label: "DeepL", hasKey: true },
   { id: "openai", label: "OpenAI", hasKey: true },
   { id: "opencode", label: "OpenCode Zen", hasKey: true },
+  { id: "gemini", label: "Google Gemini", hasKey: true },
   { id: "google", label: "Google Translate", hasKey: true },
   { id: "ollama", label: "Ollama", hasKey: false },
 ];
@@ -92,6 +93,7 @@ const testStatus = reactive<Record<ProviderId, "idle" | "testing" | "success" | 
   deepl: "idle",
   openai: "idle",
   opencode: "idle",
+  gemini: "idle",
   google: "idle",
   ollama: "idle",
 });
@@ -108,6 +110,8 @@ function providerKey(provider: ProviderId): string | undefined {
       return translateStore.openaiKey;
     case "opencode":
       return translateStore.opencodeKey;
+    case "gemini":
+      return translateStore.geminiKey;
     case "google":
       return translateStore.googleApiKey;
     default:
@@ -183,6 +187,7 @@ const engines = [
   { id: "deepl", label: "DeepL" },
   { id: "openai", label: "OpenAI" },
   { id: "opencode", label: "OpenCode Zen" },
+  { id: "gemini", label: "Google Gemini" },
   { id: "google", label: "Google Translate" },
 ];
 
@@ -670,6 +675,45 @@ onMounted(async () => {
                   </button>
                 </div>
                 <p class="mt-1 text-xs text-text-muted">{{ t("translate.opencodePrivacy") }}</p>
+              </div>
+            </div>
+
+            <!-- Google Gemini -->
+            <div v-else-if="provider.id === 'gemini'" class="space-y-3">
+              <div>
+                <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.apiKey") }}</label>
+                <SecretField
+                  v-model="translateStore.geminiKey"
+                  testid="input-gemini-key"
+                  :placeholder="t('translate.geminiPlaceholder')"
+                />
+                <p class="mt-1 text-xs text-text-muted">{{ t("translate.geminiKeyHint") }}</p>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.modelLabel") }}</label>
+                <div class="flex items-center gap-2">
+                  <select
+                    v-model="translateStore.geminiModel"
+                    data-testid="select-gemini-model"
+                    class="flex-1 px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+                  >
+                    <option v-if="translateStore.geminiModels.length === 0" value="">
+                      {{ t("translate.geminiPickModel") }}
+                    </option>
+                    <option v-for="model in translateStore.geminiModels" :key="model.id" :value="model.id">
+                      {{ model.name }}{{ model.free ? ` · ${t("translate.geminiFree")}` : "" }}
+                    </option>
+                  </select>
+                  <button
+                    class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg bg-bg-tertiary text-text-primary text-xs hover:bg-bg-hover transition-colors disabled:opacity-50"
+                    :disabled="translateStore.geminiDetecting"
+                    @click="translateStore.detectGeminiModels"
+                  >
+                    <Loader2 v-if="translateStore.geminiDetecting" class="w-3.5 h-3.5 animate-spin" />
+                    {{ t("translate.geminiRefresh") }}
+                  </button>
+                </div>
+                <p class="mt-1 text-xs text-text-muted">{{ t("translate.geminiPrivacy") }}</p>
               </div>
             </div>
 

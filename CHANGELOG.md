@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.4.3] - 2026-12-06
+
+### Fixed
+- **Windows opened a console window for every OpenCode CLI batch.** The CLI is a `.cmd` shim, so each spawn created a black cmd window (dozens per episode). The child is now started with `CREATE_NO_WINDOW`, and the CLI batch size is 40 cues instead of 20, so a full episode also spawns far fewer processes.
+- The Gemini engine is registered in the desktop app, the HTTP server and the pipeline.
+
+### Added
+- **Google Gemini provider (Generative Language API).** The model list is fetched with the user's AI Studio key (which also validates it), free-tier Flash/Flash-Lite models are marked, and the default is the translation-optimized `gemini-3.5-flash-lite`. The key and model live in Settings, the translation page and the auto-translate dialog. The UI states that free-tier prompts may be used to improve Google's products.
+- Gemini key and model are stored in the OS keyring like every other secret, and the HTTP server accepts `engine: "gemini"`.
+
 ## [0.4.2] - 2026-12-06
 
 ### Fixed

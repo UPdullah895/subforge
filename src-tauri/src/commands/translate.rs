@@ -44,6 +44,19 @@ pub async fn detect_opencode_cli() -> Option<translate::OpencodeCli> {
     translate::detect_opencode_cli().await
 }
 
+/// Gemini's model list; also the cheapest way to validate a key (no generation).
+#[tauri::command]
+pub async fn detect_gemini_models(
+    api_key: Option<String>,
+) -> Result<Vec<translate::GeminiModel>, String> {
+    let typed = api_key.filter(|key| !key.trim().is_empty());
+    let key = typed.or_else(|| AppConfig::load().gemini_api_key);
+    let key = key.ok_or_else(|| "No Gemini API key is configured".to_string())?;
+    translate::detect_gemini_models(&key)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// The OpenCode Zen catalog, read live. Keys are never returned; the list is
 /// public, so the picker works before a key is saved.
 #[tauri::command]
@@ -163,7 +176,8 @@ pub async fn translate_subtitles(
             "ollama" | "openai" => 25,
             // Free Zen models are slower and rate-limited; smaller batches keep
             // one bad request from wasting a whole screen of cues.
-            "opencode" => 20,
+            "opencode" => 40,
+            "gemini" => 40,
             _ => 10,
         };
 
@@ -268,6 +282,18 @@ pub async fn translate_subtitles(
                     let key = req.api_key.clone().unwrap_or_default();
                     let model = req.model.clone().unwrap_or_default();
                     translate::translate_opencode(
+                        &key,
+                        &model,
+                        chunk,
+                        &req.source_lang,
+                        &req.target_lang,
+                    )
+                    .await
+                }
+                "gemini" => {
+                    let key = req.api_key.clone().unwrap_or_default();
+                    let model = req.model.clone().unwrap_or_default();
+                    translate::translate_gemini(
                         &key,
                         &model,
                         chunk,
@@ -597,7 +623,8 @@ pub async fn run_translation_pipeline(
             "ollama" | "openai" => 25,
             // Free Zen models are slower and rate-limited; smaller batches keep
             // one bad request from wasting a whole screen of cues.
-            "opencode" => 20,
+            "opencode" => 40,
+            "gemini" => 40,
             _ => 10,
         };
 
@@ -696,6 +723,18 @@ pub async fn run_translation_pipeline(
                     let key = req.api_key.clone().unwrap_or_default();
                     let model = req.model.clone().unwrap_or_default();
                     translate::translate_opencode(
+                        &key,
+                        &model,
+                        chunk,
+                        &req.source_lang,
+                        &req.target_lang,
+                    )
+                    .await
+                }
+                "gemini" => {
+                    let key = req.api_key.clone().unwrap_or_default();
+                    let model = req.model.clone().unwrap_or_default();
+                    translate::translate_gemini(
                         &key,
                         &model,
                         chunk,

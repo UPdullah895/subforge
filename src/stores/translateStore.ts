@@ -21,6 +21,13 @@ export interface LibreInfo {
   languages: LibreLanguage[];
 }
 
+export interface GeminiModel {
+  id: string;
+  name: string;
+  free: boolean;
+  context?: number | null;
+}
+
 export interface ZenModel {
   id: string;
   name: string;
@@ -34,7 +41,7 @@ export interface OpencodeCli {
   version?: string | null;
 }
 
-export type EngineType = "ollama" | "libretranslate" | "deepl" | "openai" | "opencode" | "google";
+export type EngineType = "ollama" | "libretranslate" | "deepl" | "openai" | "opencode" | "gemini" | "google";
 
 /**
  * Maps stable, locale-agnostic error codes emitted by the Rust backend (e.g.
@@ -51,7 +58,10 @@ export function isFatalEngineError(message: string): boolean {
     // A bad Zen key or a chosen-model failure repeats for every file.
     message.startsWith("opencode_auth:") ||
     message.startsWith("opencode_model_required:") ||
-    message.startsWith("opencode_rate_limited:")
+    message.startsWith("opencode_rate_limited:") ||
+    message.startsWith("gemini_auth:") ||
+    message.startsWith("gemini_model_required:") ||
+    message.startsWith("gemini_rate_limited:")
   );
 }
 
@@ -83,6 +93,18 @@ export function mapJobErrorMessage(message?: string): string | undefined {
   if (message?.startsWith("opencode_empty:")) {
     return i18n.global.t("translate.errorOpencodeEmpty");
   }
+  if (message?.startsWith("gemini_auth:")) {
+    return i18n.global.t("translate.errorGeminiAuth");
+  }
+  if (message?.startsWith("gemini_rate_limited:")) {
+    return i18n.global.t("translate.errorGeminiRateLimited");
+  }
+  if (message?.startsWith("gemini_model_required:")) {
+    return i18n.global.t("translate.errorGeminiModelRequired");
+  }
+  if (message?.startsWith("gemini_empty:")) {
+    return i18n.global.t("translate.errorGeminiEmpty");
+  }
   return message;
 }
 
@@ -109,6 +131,10 @@ export const useTranslateStore = defineStore("translate", () => {
   const opencodeModels = ref<ZenModel[]>([]);
   const opencodeDetecting = ref(false);
   const opencodeCli = ref<OpencodeCli | null>(null);
+  const geminiKey = ref("");
+  const geminiModel = ref("");
+  const geminiModels = ref<GeminiModel[]>([]);
+  const geminiDetecting = ref(false);
   const googleApiKey = ref("");
   const {
     jobs,
@@ -139,6 +165,8 @@ export const useTranslateStore = defineStore("translate", () => {
       if (cfg.openai_model) openaiModel.value = cfg.openai_model;
       if (cfg.opencode_api_key) opencodeKey.value = cfg.opencode_api_key;
       if (cfg.opencode_model) opencodeModel.value = cfg.opencode_model;
+      if (cfg.gemini_api_key) geminiKey.value = cfg.gemini_api_key;
+      if (cfg.gemini_model) geminiModel.value = cfg.gemini_model;
       if (cfg.google_translate_api_key) googleApiKey.value = cfg.google_translate_api_key;
       hydrating = false;
     },
@@ -146,7 +174,19 @@ export const useTranslateStore = defineStore("translate", () => {
   );
 
   watch(
-    [ollamaHost, libreHost, deeplKey, deeplPro, openaiKey, openaiModel, opencodeKey, opencodeModel, googleApiKey],
+    [
+      ollamaHost,
+      libreHost,
+      deeplKey,
+      deeplPro,
+      openaiKey,
+      openaiModel,
+      opencodeKey,
+      opencodeModel,
+      geminiKey,
+      geminiModel,
+      googleApiKey,
+    ],
     async () => {
       if (hydrating || !appStore.config) return;
       appStore.config.ollama_base_url = ollamaHost.value;
@@ -157,6 +197,8 @@ export const useTranslateStore = defineStore("translate", () => {
       appStore.config.openai_model = openaiModel.value;
       appStore.config.opencode_api_key = opencodeKey.value;
       appStore.config.opencode_model = opencodeModel.value;
+      appStore.config.gemini_api_key = geminiKey.value;
+      appStore.config.gemini_model = geminiModel.value;
       appStore.config.google_translate_api_key = googleApiKey.value;
       await appStore.saveConfig();
     }
@@ -241,6 +283,34 @@ export const useTranslateStore = defineStore("translate", () => {
     }
   }
 
+  async function detectGeminiModels() {
+    error.value = null;
+    geminiDetecting.value = true;
+    try {
+      const models = await apiInvoke<GeminiModel[]>("detect_gemini_models", {
+        apiKey: geminiKey.value || null,
+      });
+      geminiModels.value = models;
+      if (!models.some((model) => model.id === geminiModel.value)) {
+        // Flash-Lite is the translation-optimized free tier; fall back to the
+        // first free model, then to anything the key can reach.
+        const preferred =
+          models.find((model) => model.id === "gemini-3.5-flash-lite") ??
+          models.find((model) => model.free) ??
+          models[0];
+        geminiModel.value = preferred?.id ?? "";
+      }
+      return models.length > 0;
+    } catch (e) {
+      geminiModels.value = [];
+      const msg = e instanceof Error ? e.message : String(e);
+      error.value = `${i18n.global.t("translate.geminiListFailed")}: ${msg}`;
+      return false;
+    } finally {
+      geminiDetecting.value = false;
+    }
+  }
+
   async function startTranslation(input: string, output: string) {
     const options: Record<string, unknown> = {
       engine: selectedEngine.value,
@@ -263,6 +333,9 @@ export const useTranslateStore = defineStore("translate", () => {
     } else if (selectedEngine.value === "opencode") {
       options.api_key = opencodeKey.value;
       options.model = opencodeModel.value;
+    } else if (selectedEngine.value === "gemini") {
+      options.api_key = geminiKey.value;
+      options.model = geminiModel.value;
     } else if (selectedEngine.value === "google") {
       options.api_key = googleApiKey.value;
     }
@@ -304,6 +377,11 @@ export const useTranslateStore = defineStore("translate", () => {
     opencodeModels,
     opencodeDetecting,
     opencodeCli,
+    geminiKey,
+    geminiModel,
+    geminiModels,
+    geminiDetecting,
+    detectGeminiModels,
     googleApiKey,
     error,
     jobs,

@@ -899,6 +899,16 @@ pub async fn translate_opencode_cli(
         .current_dir(std::env::temp_dir())
         .kill_on_drop(true);
 
+    // On Windows the CLI is a .cmd shim, so each batch spawns cmd.exe and opens
+    // a console window. CREATE_NO_WINDOW keeps dozens of black windows from
+    // flashing while a subtitle translates.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.as_std_mut().creation_flags(CREATE_NO_WINDOW);
+    }
+
     let output = tokio::time::timeout(Duration::from_secs(300), command.output())
         .await
         .map_err(|_| {
@@ -1108,6 +1118,254 @@ pub(crate) async fn test_opencode_key_with_base(
             _ => api_error_message("OpenCode Zen", status, &text),
         }))
     }
+}
+
+// ─── Google Gemini (Generative Language API) ───
+
+/// Gemini's Generative Language API. The Free tier covers text Flash and
+/// Flash-Lite models with free input/output tokens; the pricing page marks
+/// which models are included, and `gemini_free_tier` tracks the ones that were
+/// free when this engine was written. Free-tier content may be used to improve
+/// Google's products, so the UI warns about it.
+pub const GEMINI_BASE: &str = "https://generativelanguage.googleapis.com/v1beta";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeminiModel {
+    pub id: String,
+    pub name: String,
+    /// A hint from the published pricing table, not an API guarantee.
+    pub free: bool,
+    pub context: Option<u64>,
+}
+
+/// Model ids the pricing page listed as free-tier text models. The list is a
+/// hint only: every listed text model stays selectable, and a model that is no
+/// longer free returns a clear quota error instead of disappearing.
+fn gemini_free_tier(id: &str) -> bool {
+    const FREE: &[&str] = &[
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash",
+        "gemini-2.0-flash-lite",
+    ];
+    FREE.iter()
+        .any(|model| id == *model || id.starts_with(&format!("{model}-")))
+}
+
+fn gemini_is_text_model(id: &str, methods: &[String]) -> bool {
+    if !methods.iter().any(|method| method == "generateContent") {
+        return false;
+    }
+    const NOT_TRANSLATION: &[&str] = &[
+        "embedding",
+        "tts",
+        "image",
+        "live",
+        "audio",
+        "robotics",
+        "computer-use",
+        "veo",
+        "imagen",
+        "native-audio",
+    ];
+    !NOT_TRANSLATION.iter().any(|part| id.contains(part))
+}
+
+/// Parse `GET /v1beta/models`. Free models first, then alphabetical.
+pub fn parse_gemini_models(body: &str) -> Result<Vec<GeminiModel>, TranslateError> {
+    #[derive(Deserialize)]
+    struct Envelope {
+        #[serde(default)]
+        models: Vec<Raw>,
+    }
+    #[derive(Deserialize)]
+    struct Raw {
+        #[serde(default)]
+        name: String,
+        #[serde(default, rename = "displayName")]
+        display_name: Option<String>,
+        #[serde(default, rename = "supportedGenerationMethods")]
+        methods: Vec<String>,
+        #[serde(default, rename = "inputTokenLimit")]
+        input_token_limit: Option<u64>,
+    }
+
+    let envelope: Envelope = serde_json::from_str(body)?;
+    let mut models: Vec<GeminiModel> = envelope
+        .models
+        .into_iter()
+        .filter_map(|raw| {
+            let id = raw.name.strip_prefix("models/").unwrap_or(&raw.name);
+            if id.is_empty() || !gemini_is_text_model(id, &raw.methods) {
+                return None;
+            }
+            Some(GeminiModel {
+                id: id.to_string(),
+                name: raw.display_name.unwrap_or_else(|| id.to_string()),
+                free: gemini_free_tier(id),
+                context: raw.input_token_limit,
+            })
+        })
+        .collect();
+    models.sort_by(|a, b| {
+        b.free
+            .cmp(&a.free)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Ok(models)
+}
+
+pub async fn detect_gemini_models(api_key: &str) -> Result<Vec<GeminiModel>, TranslateError> {
+    detect_gemini_models_with_base(GEMINI_BASE, api_key).await
+}
+
+pub(crate) async fn detect_gemini_models_with_base(
+    base_url: &str,
+    api_key: &str,
+) -> Result<Vec<GeminiModel>, TranslateError> {
+    if api_key.trim().is_empty() {
+        return Err(TranslateError::Fatal(
+            "gemini_auth: no Gemini API key is configured".to_string(),
+        ));
+    }
+    let url = format!("{}/models?key={}", base_url.trim_end_matches('/'), api_key);
+    let resp = send_checked(client(30).get(&url)).await?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(gemini_error(status, &text));
+    }
+    parse_gemini_models(&resp.text().await?)
+}
+
+pub async fn translate_gemini(
+    api_key: &str,
+    model: &str,
+    lines: &[SubtitleLine],
+    source: &str,
+    target: &str,
+) -> Result<Vec<String>, TranslateError> {
+    translate_gemini_with_base(GEMINI_BASE, api_key, model, lines, source, target).await
+}
+
+pub(crate) async fn translate_gemini_with_base(
+    base_url: &str,
+    api_key: &str,
+    model: &str,
+    lines: &[SubtitleLine],
+    source: &str,
+    target: &str,
+) -> Result<Vec<String>, TranslateError> {
+    if api_key.trim().is_empty() {
+        return Err(TranslateError::Fatal(
+            "gemini_auth: no Gemini API key is configured".to_string(),
+        ));
+    }
+    if model.trim().is_empty() {
+        return Err(TranslateError::Fatal(
+            "gemini_model_required: choose a Gemini model".to_string(),
+        ));
+    }
+    translate_resilient(lines, |chunk| {
+        translate_gemini_batch(base_url, api_key, model, chunk, source, target)
+    })
+    .await
+}
+
+async fn translate_gemini_batch(
+    base_url: &str,
+    api_key: &str,
+    model: &str,
+    lines: &[SubtitleLine],
+    source: &str,
+    target: &str,
+) -> Result<Vec<String>, TranslateError> {
+    let source = lang_label(source);
+    let target = lang_label(target);
+    let prompt = translation_prompt(&source, &target, &lines_as_json(lines), lines.len());
+    let url = format!(
+        "{}/models/{}:generateContent?key={}",
+        base_url.trim_end_matches('/'),
+        model,
+        api_key
+    );
+    let body = serde_json::json!({
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.3,
+            "responseMimeType": "application/json"
+        }
+    });
+
+    let resp = send_checked(
+        client(120)
+            .post(&url)
+            .header("Content-Type", "application/json")
+            .json(&body),
+    )
+    .await?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(gemini_error(status, &text));
+    }
+
+    let json_resp: serde_json::Value = resp.json().await?;
+    let blocked = json_resp["promptFeedback"]["blockReason"]
+        .as_str()
+        .map(str::to_string);
+    if let Some(reason) = blocked {
+        return Err(TranslateError::Api(format!(
+            "Gemini blocked the prompt ({reason})"
+        )));
+    }
+    let Some(parts) = json_resp["candidates"][0]["content"]["parts"].as_array() else {
+        return Err(TranslateError::Api(
+            "Gemini returned no candidates".to_string(),
+        ));
+    };
+    let mut text = String::new();
+    for part in parts {
+        // Reasoning models add thought parts; they are not the answer.
+        if part["thought"].as_bool() == Some(true) {
+            continue;
+        }
+        if let Some(chunk) = part["text"].as_str() {
+            text.push_str(chunk);
+        }
+    }
+    if text.trim().is_empty() {
+        return Err(TranslateError::Fatal(format!(
+            "gemini_empty: Gemini model '{model}' returned no translation"
+        )));
+    }
+    parse_ollama_translations(&text, lines.len()).map_err(|err| {
+        TranslateError::Api(format!(
+            "Gemini returned an unparseable response from '{model}': {err}"
+        ))
+    })
+}
+
+fn gemini_error(status: reqwest::StatusCode, body: &str) -> TranslateError {
+    match status.as_u16() {
+        400 | 401 | 403 => TranslateError::Fatal(
+            "gemini_auth: Gemini rejected the API key (create one at aistudio.google.com/apikey)"
+                .to_string(),
+        ),
+        429 => TranslateError::Fatal(
+            "gemini_rate_limited: the Gemini free tier is rate-limited right now".to_string(),
+        ),
+        _ => TranslateError::Api(api_error_message("Gemini", status, body)),
+    }
+}
+
+/// A key is valid when the model list answers; that costs no generation quota.
+pub async fn test_gemini_key(api_key: &str) -> Result<(), TranslateError> {
+    detect_gemini_models(api_key).await.map(|_| ())
 }
 
 // ─── Google Translate ───
@@ -1824,5 +2082,115 @@ mod opencode_cli_tests {
         assert!(matches!(err, TranslateError::Api(_)), "{err:?}");
         assert!(err.to_string().contains("opencode/free-model"), "{err}");
         let _ = std::fs::remove_file(script);
+    }
+}
+
+#[cfg(test)]
+mod gemini_tests {
+    use super::{
+        detect_gemini_models_with_base, parse_gemini_models, translate_gemini_with_base,
+        TranslateError,
+    };
+    use crate::lines::SubtitleLine;
+    use axum::{http::StatusCode, routing::{get, post}, Json, Router};
+
+    const MODELS: &str = r#"{
+      "models": [
+        {"name":"models/gemini-4-carbon","displayName":"Gemini 4 Carbon",
+         "supportedGenerationMethods":["generateContent"],"inputTokenLimit":1000000},
+        {"name":"models/gemini-3.5-flash-lite","displayName":"Gemini 3.5 Flash-Lite",
+         "supportedGenerationMethods":["generateContent"],"inputTokenLimit":1000000},
+        {"name":"models/gemini-embedding-2","displayName":"Gemini Embedding",
+         "supportedGenerationMethods":["embedContent"],"inputTokenLimit":2048},
+        {"name":"models/gemini-3.1-flash-tts","displayName":"TTS",
+         "supportedGenerationMethods":["generateContent"],"inputTokenLimit":8192}
+      ]
+    }"#;
+
+    fn lines(n: usize) -> Vec<SubtitleLine> {
+        (0..n)
+            .map(|i| SubtitleLine {
+                id: i,
+                start: 0,
+                end: 1000,
+                text: format!("line {i}"),
+            })
+            .collect()
+    }
+
+    async fn serve(app: Router) -> String {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        format!("http://{addr}")
+    }
+
+    #[test]
+    fn keeps_text_models_and_marks_free_ones_first() {
+        let models = parse_gemini_models(MODELS).unwrap();
+        let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, vec!["gemini-3.5-flash-lite", "gemini-4-carbon"]);
+        assert!(models[0].free);
+        assert!(!models[1].free);
+        assert_eq!(models[0].context, Some(1_000_000));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn translations_skip_thought_parts_and_use_the_json_answer() {
+        let app = Router::new().route(
+            "/models/gemini-3.5-flash-lite:generateContent",
+            post(|| async {
+                Json(serde_json::json!({
+                    "candidates":[{"content":{"parts":[
+                        {"text":"thinking...","thought":true},
+                        {"text":"[\"Hola\"]"}
+                    ]}}]
+                }))
+            }),
+        );
+        let base = serve(app).await;
+        let out = translate_gemini_with_base(
+            &base,
+            "key",
+            "gemini-3.5-flash-lite",
+            &lines(1),
+            "en",
+            "es",
+        )
+        .await
+        .unwrap();
+        assert_eq!(out, vec!["Hola"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_quota_error_is_fatal_and_names_the_free_tier() {
+        let app = Router::new().route(
+            "/models/gemini-3.5-flash-lite:generateContent",
+            post(|| async { (StatusCode::TOO_MANY_REQUESTS, "quota") }),
+        );
+        let base = serve(app).await;
+        let err = translate_gemini_with_base(
+            &base,
+            "key",
+            "gemini-3.5-flash-lite",
+            &lines(1),
+            "en",
+            "ar",
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, TranslateError::Fatal(_)), "{err:?}");
+        assert!(err.to_string().starts_with("gemini_rate_limited:"), "{err}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_model_list_validates_the_key() {
+        let app = Router::new().route(
+            "/models",
+            get(|| async { Json(serde_json::json!({"models":[]})) }),
+        );
+        let base = serve(app).await;
+        let models = detect_gemini_models_with_base(&base, "key").await.unwrap();
+        assert!(models.is_empty());
     }
 }

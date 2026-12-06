@@ -116,6 +116,8 @@ export const commandSchemas: Record<string, z.ZodTypeAny> = {
     search_online_before_translate: z.boolean().nullish(),
     opencode_api_key: z.string().nullish(),
     opencode_model: z.string().nullish(),
+    gemini_api_key: z.string().nullish(),
+    gemini_model: z.string().nullish(),
   }),
 
   scan_directory: z.array(

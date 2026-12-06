@@ -34,6 +34,7 @@ fn resolve_api_key(engine: &str, requested: Option<String>) -> String {
                 "deepl" => c.deepl_api_key,
                 "openai" => c.openai_api_key,
                 "opencode" => c.opencode_api_key,
+                "gemini" => c.gemini_api_key,
                 "google" => c.google_translate_api_key,
                 _ => None,
             }
@@ -116,6 +117,28 @@ pub async fn detect_opencode_models(
         .filter(|key| !key.trim().is_empty())
         .or_else(|| crate::config::AppConfig::load().opencode_api_key);
     translate::detect_opencode_models(key.as_deref())
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::BAD_GATEWAY)
+}
+
+/// Gemini models for the given key; also validates it without spending quota.
+#[derive(Deserialize)]
+pub struct GeminiDetectRequest {
+    pub api_key: Option<String>,
+}
+
+pub async fn detect_gemini_models(
+    Json(req): Json<GeminiDetectRequest>,
+) -> Result<Json<Vec<translate::GeminiModel>>, StatusCode> {
+    let key = req
+        .api_key
+        .filter(|key| !key.trim().is_empty())
+        .or_else(|| crate::config::AppConfig::load().gemini_api_key);
+    let Some(key) = key else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    translate::detect_gemini_models(&key)
         .await
         .map(Json)
         .map_err(|_| StatusCode::BAD_GATEWAY)
@@ -239,7 +262,8 @@ pub async fn translate_subtitles(
             let mut translated: Vec<String> = Vec::with_capacity(total);
             let batch_size = match req_engine.as_str() {
                 "ollama" | "openai" => 25,
-                "opencode" => 20,
+                "opencode" => 40,
+                "gemini" => 40,
                 _ => 10,
             };
 
@@ -345,6 +369,12 @@ pub async fn translate_subtitles(
                         let key = resolve_api_key(&req_engine, req_key.clone());
                         let model = req_model.clone().unwrap_or_default();
                         translate::translate_opencode(&key, &model, chunk, &req_source, &req_target)
+                            .await
+                    }
+                    "gemini" => {
+                        let key = resolve_api_key(&req_engine, req_key.clone());
+                        let model = req_model.clone().unwrap_or_default();
+                        translate::translate_gemini(&key, &model, chunk, &req_source, &req_target)
                             .await
                     }
                     "google" => {
@@ -694,7 +724,7 @@ pub async fn run_translation_pipeline(
         let mut translated: Vec<String> = Vec::with_capacity(total);
         let batch_size = match req.engine.as_str() {
             "ollama" | "openai" => 25,
-            "opencode" => 20,
+            "opencode" => 40,
             _ => 10,
         };
 
@@ -799,6 +829,18 @@ pub async fn run_translation_pipeline(
                     let key = resolve_api_key(&req.engine, req.api_key.clone());
                     let model = req.model.clone().unwrap_or_default();
                     translate::translate_opencode(
+                        &key,
+                        &model,
+                        chunk,
+                        &req.source_lang,
+                        &req.target_lang,
+                    )
+                    .await
+                }
+                "gemini" => {
+                    let key = resolve_api_key(&req.engine, req.api_key.clone());
+                    let model = req.model.clone().unwrap_or_default();
+                    translate::translate_gemini(
                         &key,
                         &model,
                         chunk,

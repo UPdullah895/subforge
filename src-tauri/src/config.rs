@@ -58,6 +58,11 @@ pub struct AppConfig {
     pub opencode_api_key: Option<String>,
     #[serde(default)]
     pub opencode_model: Option<String>,
+    /// Google Gemini via the Generative Language API (free tier available).
+    #[serde(default)]
+    pub gemini_api_key: Option<String>,
+    #[serde(default)]
+    pub gemini_model: Option<String>,
     pub google_translate_api_key: Option<String>,
     /// Optional user-supplied Subsource key. Falls back to the key compiled in
     /// at build time (if any).
@@ -96,6 +101,8 @@ impl Default for AppConfig {
             openai_model: None,
             opencode_api_key: None,
             opencode_model: None,
+            gemini_api_key: None,
+            gemini_model: None,
             google_translate_api_key: None,
             subsource_api_key: None,
             ollama_base_url: None,
@@ -146,7 +153,7 @@ impl AppConfig {
     }
 
     /// Every API key field, paired with the keyring entry that owns it.
-    fn secret_slots(&mut self) -> [(SecretId, &mut Option<String>); 6] {
+    fn secret_slots(&mut self) -> [(SecretId, &mut Option<String>); 7] {
         [
             (SecretId::TmdbApiKey, &mut self.tmdb_api_key),
             (SecretId::DeeplApiKey, &mut self.deepl_api_key),
@@ -157,6 +164,7 @@ impl AppConfig {
             ),
             (SecretId::SubsourceApiKey, &mut self.subsource_api_key),
             (SecretId::OpencodeApiKey, &mut self.opencode_api_key),
+            (SecretId::GeminiApiKey, &mut self.gemini_api_key),
         ]
     }
 
@@ -169,6 +177,7 @@ impl AppConfig {
             &self.google_translate_api_key,
             &self.subsource_api_key,
             &self.opencode_api_key,
+            &self.gemini_api_key,
         ]
         .iter()
         .any(|slot| slot.as_deref().is_some_and(|v| !v.is_empty()))

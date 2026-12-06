@@ -199,6 +199,10 @@ fn api_routes() -> Router<AppState> {
             post(routes::translate::detect_opencode_models),
         )
         .route(
+            "/translate/detect/gemini",
+            post(routes::translate::detect_gemini_models),
+        )
+        .route(
             "/translate/detect/opencode/cli",
             post(routes::translate::detect_opencode_cli),
         )

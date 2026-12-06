@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { RefreshCw } from "lucide-vue-next";
 import Modal from "./Modal.vue";
 import { apiInvoke } from "../api/client";
 import { apiListen } from "../api/events";
@@ -136,6 +137,7 @@ const providerOptions = computed(() => {
   list.push({ id: "deepl", label: "DeepL" });
   list.push({ id: "openai", label: "OpenAI" });
   list.push({ id: "opencode", label: "OpenCode Zen" });
+  list.push({ id: "gemini", label: "Google Gemini" });
   list.push({ id: "google", label: "Google Translate" });
   return list;
 });
@@ -151,6 +153,8 @@ const missingApiKey = computed(() => {
     case "opencode":
       // The CLI is the key-less route to the free models; the API needs a key.
       return !translateStore.opencodeCli && !translateStore.opencodeKey.trim();
+    case "gemini":
+      return !translateStore.geminiKey.trim();
     default:
       return false;
   }
@@ -250,6 +254,9 @@ watch(
     if (newProvider === "opencode" && translateStore.opencodeModels.length === 0) {
       void translateStore.detectOpencodeModels();
     }
+    if (newProvider === "gemini" && translateStore.geminiKey && translateStore.geminiModels.length === 0) {
+      void translateStore.detectGeminiModels();
+    }
   }
 );
 
@@ -289,6 +296,9 @@ watch(
     }
     if (provider.value === "opencode" && translateStore.opencodeModels.length === 0) {
       void translateStore.detectOpencodeModels();
+    }
+    if (provider.value === "gemini" && translateStore.geminiKey && translateStore.geminiModels.length === 0) {
+      void translateStore.detectGeminiModels();
     }
   },
   { immediate: true }
@@ -465,6 +475,9 @@ async function startPipeline() {
     } else if (provider.value === "opencode") {
       request.api_key = translateStore.opencodeKey;
       request.model = translateStore.opencodeModel;
+    } else if (provider.value === "gemini") {
+      request.api_key = translateStore.geminiKey;
+      request.model = translateStore.geminiModel;
     } else if (provider.value === "google") request.api_key = translateStore.googleApiKey;
 
     try {
@@ -619,6 +632,43 @@ async function stopJob(job: FileJob) {
                     : t("translate.opencodeCliMissing")
                 }}
               </p>
+            </div>
+            <div v-else-if="provider === 'gemini'" class="space-y-2">
+              <div>
+                <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.apiKey") }}</label>
+                <input
+                  v-model="translateStore.geminiKey"
+                  type="password"
+                  data-testid="batch-gemini-key"
+                  :placeholder="t('translate.geminiPlaceholder')"
+                  class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-accent"
+                />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.modelLabel") }}</label>
+                <div class="flex items-center gap-2">
+                  <select
+                    v-model="translateStore.geminiModel"
+                    data-testid="batch-gemini-model"
+                    class="flex-1 px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+                  >
+                    <option v-if="translateStore.geminiModels.length === 0" value="">
+                      {{ t("translate.geminiPickModel") }}
+                    </option>
+                    <option v-for="model in translateStore.geminiModels" :key="model.id" :value="model.id">
+                      {{ model.name }}{{ model.free ? ` · ${t("translate.geminiFree")}` : "" }}
+                    </option>
+                  </select>
+                  <button
+                    type="button"
+                    class="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-bg-tertiary text-text-primary hover:bg-bg-hover transition-colors shrink-0"
+                    :title="t('translate.geminiRefresh')"
+                    @click="translateStore.detectGeminiModels"
+                  >
+                    <RefreshCw class="w-4 h-4" :class="{ 'animate-spin': translateStore.geminiDetecting }" />
+                  </button>
+                </div>
+              </div>
             </div>
             <div v-else-if="provider === 'google'">
               <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.apiKey") }}</label>

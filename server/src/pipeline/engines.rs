@@ -24,7 +24,8 @@ use crate::config::AppConfig;
 pub fn batch_size(engine: &str) -> usize {
     match engine {
         "ollama" | "openai" => 25,
-        "opencode" => 20,
+        "opencode" => 40,
+        "gemini" => 40,
         _ => 10,
     }
 }
