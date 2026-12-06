@@ -1,6 +1,6 @@
 # Maintainer: UPdullah895 <abdullahbomozh@gmail.com>
 pkgname=subforge
-pkgver=0.4.1
+pkgver=0.4.2
 pkgrel=1
 pkgdesc='Subtitle and audio toolkit: extract, merge, transcribe and translate subtitles'
 arch=('x86_64' 'aarch64')
@@ -10,7 +10,7 @@ depends=('webkit2gtk-4.1' 'gtk3' 'mkvtoolnix-cli' 'ffmpeg' 'vulkan-icd-loader')
 makedepends=('cargo' 'nodejs' 'npm' 'cmake' 'clang' 'vulkan-headers' 'shaderc')
 optdepends=('ollama: local LLM subtitle translation')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP') # run `updpkgsums` after v0.4.1 is published
+sha256sums=('SKIP') # run `updpkgsums` after v0.4.2 is published
 # Re-run `updpkgsums` for every new tag: GitHub regenerates the tag archive on demand.
 
 prepare() {

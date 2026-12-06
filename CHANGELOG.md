@@ -3,6 +3,12 @@
 All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.4.2] - 2026-12-06
+
+### Fixed
+- **The batch dialog hid the provider key.** DeepL (and OpenAI, Google, OpenCode) now always appear in the auto-translate provider list, with their API key field in the dialog itself; a wrong or missing key can be entered and corrected there instead of sending the user to Settings. Start stays disabled with a clear hint until a key is present (an installed OpenCode CLI needs none).
+- The `checksums` release job resolves the repository explicitly (`-R`), so it no longer fails with `not a git repository` after the script changes into its temp directory; `SHA256SUMS.txt` is published by CI again.
+
 ## [0.4.1] - 2026-12-06
 
 ### Fixed

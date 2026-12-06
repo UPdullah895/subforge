@@ -130,12 +130,30 @@ const providerOptions = computed(() => {
   const list: { id: EngineType; label: string }[] = [];
   if (ollamaAvailable.value) list.push({ id: "ollama", label: "Ollama" });
   if (libreAvailable.value) list.push({ id: "libretranslate", label: "LibreTranslate" });
-  if (translateStore.deeplKey) list.push({ id: "deepl", label: "DeepL" });
-  if (translateStore.openaiKey) list.push({ id: "openai", label: "OpenAI" });
-  if (translateStore.opencodeCli || translateStore.opencodeKey)
-    list.push({ id: "opencode", label: "OpenCode Zen" });
-  if (translateStore.googleApiKey) list.push({ id: "google", label: "Google Translate" });
+  // Cloud providers stay selectable without a key: their key field is in this
+  // dialog, so a wrong/missing key can be fixed here instead of sending the
+  // user to Settings and back.
+  list.push({ id: "deepl", label: "DeepL" });
+  list.push({ id: "openai", label: "OpenAI" });
+  list.push({ id: "opencode", label: "OpenCode Zen" });
+  list.push({ id: "google", label: "Google Translate" });
   return list;
+});
+
+const missingApiKey = computed(() => {
+  switch (provider.value) {
+    case "deepl":
+      return !translateStore.deeplKey.trim();
+    case "openai":
+      return !translateStore.openaiKey.trim();
+    case "google":
+      return !translateStore.googleApiKey.trim();
+    case "opencode":
+      // The CLI is the key-less route to the free models; the API needs a key.
+      return !translateStore.opencodeCli && !translateStore.opencodeKey.trim();
+    default:
+      return false;
+  }
 });
 
 const running = computed(() => fileJobs.value.length > 0);
@@ -530,32 +548,69 @@ async function stopJob(job: FileJob) {
                 <option v-for="p in providerOptions" :key="p.id" :value="p.id">{{ p.label }}</option>
               </select>
             </div>
-            <div v-if="provider === 'opencode'">
-              <label class="block text-xs font-medium text-text-secondary mb-1.5">{{
-                t("translate.modelLabel")
-              }}</label>
-              <select
-                v-model="translateStore.opencodeModel"
-                data-testid="batch-opencode-model"
-                class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
-              >
-                <option v-if="translateStore.opencodeModels.length === 0" value="">
-                  {{ t("translate.opencodePickModel") }}
-                </option>
-                <option
-                  v-for="model in translateStore.opencodeModels"
-                  :key="model.id"
-                  :value="model.id"
-                  :disabled="model.free && !translateStore.opencodeCli"
+            <div v-if="provider === 'deepl'">
+              <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.apiKey") }}</label>
+              <input
+                v-model="translateStore.deeplKey"
+                type="password"
+                data-testid="batch-deepl-key"
+                :placeholder="t('translate.deeplPlaceholder')"
+                class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-accent"
+              />
+            </div>
+            <div v-else-if="provider === 'openai'" class="space-y-2">
+              <div>
+                <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.apiKey") }}</label>
+                <input
+                  v-model="translateStore.openaiKey"
+                  type="password"
+                  :placeholder="t('translate.openaiPlaceholder')"
+                  class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-accent"
+                />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.modelName") }}</label>
+                <input
+                  v-model="translateStore.openaiModel"
+                  class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+                />
+              </div>
+            </div>
+            <div v-else-if="provider === 'opencode'" class="space-y-2">
+              <div>
+                <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.modelLabel") }}</label>
+                <select
+                  v-model="translateStore.opencodeModel"
+                  data-testid="batch-opencode-model"
+                  class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
                 >
-                  {{ model.name }}{{ model.free ? ` · ${t("translate.opencodeFree")}` : "" }}{{
-                    model.free && !translateStore.opencodeCli
-                      ? ` · ${t("translate.opencodeFreeNeedsCli")}`
-                      : ""
-                  }}
-                </option>
-              </select>
-              <p class="mt-1 text-xs text-text-muted">
+                  <option v-if="translateStore.opencodeModels.length === 0" value="">
+                    {{ t("translate.opencodePickModel") }}
+                  </option>
+                  <option
+                    v-for="model in translateStore.opencodeModels"
+                    :key="model.id"
+                    :value="model.id"
+                    :disabled="model.free && !translateStore.opencodeCli"
+                  >
+                    {{ model.name }}{{ model.free ? ` · ${t("translate.opencodeFree")}` : "" }}{{
+                      model.free && !translateStore.opencodeCli
+                        ? ` · ${t("translate.opencodeFreeNeedsCli")}`
+                        : ""
+                    }}
+                  </option>
+                </select>
+              </div>
+              <div v-if="!translateStore.opencodeCli">
+                <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.apiKey") }}</label>
+                <input
+                  v-model="translateStore.opencodeKey"
+                  type="password"
+                  :placeholder="t('translate.opencodePlaceholder')"
+                  class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-accent"
+                />
+              </div>
+              <p class="text-xs text-text-muted">
                 {{
                   translateStore.opencodeCli
                     ? t("translate.opencodeCliReady", {
@@ -565,16 +620,20 @@ async function stopJob(job: FileJob) {
                 }}
               </p>
             </div>
-            <div v-else-if="provider === 'openai'">
-              <label class="block text-xs font-medium text-text-secondary mb-1.5">{{
-                t("translate.modelName")
-              }}</label>
+            <div v-else-if="provider === 'google'">
+              <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.apiKey") }}</label>
               <input
-                v-model="translateStore.openaiModel"
-                class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+                v-model="translateStore.googleApiKey"
+                type="password"
+                :placeholder="t('translate.googlePlaceholder')"
+                class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-accent"
               />
             </div>
           </div>
+
+          <p v-if="missingApiKey" class="mt-2 text-xs text-warning">
+            {{ t("autoTranslate.enterApiKey") }}
+          </p>
 
           <div class="mt-4">
             <label class="block text-xs font-medium text-text-secondary mb-1.5">{{
@@ -747,7 +806,11 @@ async function stopJob(job: FileJob) {
       <button
         v-if="!running"
         :disabled="
-          starting || providerOptions.length === 0 || files.length === 0 || targetLangs.length === 0
+          starting ||
+          providerOptions.length === 0 ||
+          files.length === 0 ||
+          targetLangs.length === 0 ||
+          missingApiKey
         "
         class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium hover:bg-accent-hover active:bg-accent-active transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         @click="startPipeline"

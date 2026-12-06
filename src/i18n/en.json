@@ -260,6 +260,7 @@
     "start": "Start",
     "noProviders": "No translation providers are configured. Open Settings > API & Providers to add one.",
     "noSubtitleTrack": "No subtitle track found on this file.",
+    "enterApiKey": "Enter the API key for the selected provider, or pick a local engine.",
     "noSubtitleTrackUseTranscribe": "This file has no subtitle track at all (audio only). Transcribe the audio to text first, then translate the result.",
     "openInTranscribe": "Open in Speech to Text",
     "stage": {
