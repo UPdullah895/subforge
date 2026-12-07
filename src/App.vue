@@ -4,6 +4,9 @@ import { useI18n } from "vue-i18n";
 import { useAppStore } from "./stores/appStore";
 import { useToastStore } from "./stores/toastStore";
 import { mapJobErrorMessage } from "./stores/translateStore";
+import { useStatsStore } from "./stores/statsStore";
+import { useNotificationStore } from "./stores/notificationStore";
+import { useUpdateStore } from "./stores/updateStore";
 import { apiListen } from "./api/events";
 import { baseName } from "./utils/subtitleNaming";
 import TitleBar from "./components/TitleBar.vue";
@@ -15,6 +18,7 @@ import UpdateBanner from "./components/UpdateBanner.vue";
 import WebFilePicker from "./components/WebFilePicker.vue";
 import ResizeHandles from "./components/ResizeHandles.vue";
 import AppSidebar from "./components/AppSidebar.vue";
+import HomeView from "./views/HomeView.vue";
 import SubtitleView from "./views/SubtitleView.vue";
 import AudioView from "./views/AudioView.vue";
 import BatchView from "./views/BatchView.vue";
@@ -50,11 +54,15 @@ watch(
 
 const toastStore = useToastStore();
 const depsStore = useDepsStore();
+const statsStore = useStatsStore();
+const notifications = useNotificationStore();
+const updateStore = useUpdateStore();
 let unlistenDeps: (() => void) | null = null;
 let unlistenJobs: (() => void) | null = null;
 
 interface JobCompletedPayload {
   job_id: string;
+  kind?: string;
   status?: string;
   message?: string;
   details?: string | null;
@@ -63,12 +71,33 @@ interface JobCompletedPayload {
 
 onMounted(async () => {
   appStore.loadConfig();
+  statsStore.load();
   depsStore.check();
   depsStore.listen().then((u) => (unlistenDeps = u)).catch(() => {});
   // Background jobs finish off-screen (the result often sits below the fold
   // or on another tab), so surface every outcome as a toast.
   try {
     unlistenJobs = await apiListen<JobCompletedPayload>("job-completed", (p) => {
+      statsStore.load();
+
+      const jobKind = p.kind === "transcribe" ? "transcribe" : p.kind === "translate" ? "translate" : null;
+      const shouldNotify =
+        jobKind !== null &&
+        (appStore.view !== jobKind || !document.hasFocus()) &&
+        (p.status === "completed" || p.status === "failed" || p.status === "cancelled");
+      if (shouldNotify) {
+        notifications.queueJob({
+          jobId: p.job_id,
+          file: p.output_path ? baseName(p.output_path) : p.message || "",
+          status: p.status ?? "completed",
+          kind: jobKind,
+          message: p.message,
+        });
+      }
+
+      // The bell is the persistent record for off-page results; the toast is
+      // the immediate feedback only while the user is looking at the page.
+      if (shouldNotify) return;
       if (p.status === "completed") {
         toastStore.success(t("toast.jobDone"), p.output_path ? baseName(p.output_path) : p.message);
       } else if (p.status === "failed") {
@@ -81,6 +110,13 @@ onMounted(async () => {
     // No live channel (server not reachable yet); views still show job state.
   }
 });
+
+watch(
+  () => updateStore.available,
+  (available) => {
+    if (available) notifications.notifyUpdate(available.version);
+  }
+);
 
 onUnmounted(() => {
   unlistenJobs?.();
@@ -100,7 +136,8 @@ onUnmounted(() => {
     <div class="flex flex-1 min-h-0">
       <AppSidebar :current="currentView" @navigate="appStore.navigate($event)" />
       <main class="flex-1 min-w-0 overflow-hidden">
-        <SubtitleView v-if="currentView === 'subtitle'" />
+        <HomeView v-if="currentView === 'home'" />
+        <SubtitleView v-else-if="currentView === 'subtitle'" />
         <AudioView v-else-if="currentView === 'audio'" />
         <BatchView v-else-if="currentView === 'batch'" />
         <TranscribeView v-else-if="currentView === 'transcribe'" />

@@ -4,6 +4,7 @@ pub mod credentials;
 pub mod jobs;
 pub mod secrets;
 pub mod self_test;
+pub mod stats;
 pub mod tools;
 
 use commands::{
@@ -68,6 +69,12 @@ pub fn run() {
                     tools::set_bundled_dir(bin);
                 }
             }
+            if let Ok(config_dir) = config::AppConfig::config_dir() {
+                app.manage(stats::StatsState::load(
+                    config_dir,
+                    &app.package_info().version.to_string(),
+                ));
+            }
             Ok(())
         })
         .plugin(tauri_plugin_opener::init())
@@ -127,6 +134,8 @@ pub fn run() {
             subtitle_sources_cmds::check_subsource_status,
             paths_cmds::path_is_dir,
             update_cmds::update_support,
+            stats::home_stats,
+            stats::reset_home_stats,
             jobs_cmds::cancel_job,
             jobs_cmds::pause_job,
             jobs_cmds::resume_job,

@@ -58,7 +58,7 @@ export interface ToolRegistry {
   ffprobe: ToolInfo;
 }
 
-export type ViewName = "subtitle" | "audio" | "batch" | "transcribe" | "translate" | "settings";
+export type ViewName = "home" | "subtitle" | "audio" | "batch" | "transcribe" | "translate" | "settings";
 
 export const useAppStore = defineStore("app", () => {
   const theme = ref("dark");
@@ -66,7 +66,7 @@ export const useAppStore = defineStore("app", () => {
   const sidebarCollapsed = ref(false);
   /** The view being shown; lives here so a failure on one page can send the
    * user to the page that fixes it (e.g. a subtitle-less file → transcribe). */
-  const view = ref<ViewName>("subtitle");
+  const view = ref<ViewName>("home");
   /** A file another view asked the transcribe page to open. */
   const pendingTranscribeFile = ref<string | null>(null);
   const toolRegistry = ref<ToolRegistry | null>(null);

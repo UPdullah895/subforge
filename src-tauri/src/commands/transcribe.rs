@@ -98,6 +98,7 @@ impl JobSink for TauriSink {
             "job-completed",
             json!({
                 "job_id": job_id,
+                "kind": "transcribe",
                 "status": outcome.status(),
                 "message": outcome.message(),
                 "details": outcome.details(),

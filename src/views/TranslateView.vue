@@ -310,16 +310,20 @@ onUnmounted(() => {
 
         <!-- Expanded: full grid -->
         <div v-else class="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <button
+          <div
             v-for="engine in engines"
             :key="engine.id"
+            role="button"
+            tabindex="0"
             :class="[
-              'relative flex flex-col items-center gap-2 p-4 rounded-lg border transition-colors text-left',
+              'relative flex flex-col items-center gap-2 p-4 rounded-lg border transition-colors text-left cursor-pointer',
               translateStore.selectedEngine === engine.id
                 ? 'border-accent bg-accent/10 text-accent'
                 : 'border-border bg-bg-secondary text-text-secondary hover:bg-bg-hover',
             ]"
             @click="translateStore.selectedEngine = engine.id"
+            @keydown.enter.prevent="translateStore.selectedEngine = engine.id"
+            @keydown.space.prevent="translateStore.selectedEngine = engine.id"
           >
             <component :is="engine.icon" class="w-5 h-5" />
             <span class="text-sm font-medium">{{ t(`translate.${engine.id}`) }}</span>
@@ -330,7 +334,7 @@ onUnmounted(() => {
             >
               <HelpCircle class="w-3.5 h-3.5" />
             </button>
-          </button>
+          </div>
         </div>
 
         <!-- Engine Help Panel -->

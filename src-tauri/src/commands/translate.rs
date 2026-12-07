@@ -1,4 +1,5 @@
 use crate::config::AppConfig;
+use crate::stats;
 use crate::jobs::{Job, JobControlRegistry, JobStatus, JobType, SharedJobQueue};
 use crate::tools::tool_paths;
 use serde::{Deserialize, Serialize};
@@ -8,7 +9,8 @@ use std::sync::Arc;
 use subforge_core::lines;
 use subforge_core::tools::mkvtoolnix;
 use subforge_core::translate;
-use tauri::{AppHandle, Emitter, State};
+use subforge_core::translate::TranslationReport;
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OllamaInfo {
@@ -158,10 +160,20 @@ pub async fn translate_subtitles(
                     "job-completed",
                     serde_json::json!({
                         "job_id": job_id_clone,
-                        "status": "failed",
+                        "kind": "translate",
+                            "status": "failed",
                         "message": e.to_string(),
                     }),
                 );
+                if let Some(stats_state) = app_clone.try_state::<stats::StatsState>() {
+                    stats_state.record_terminal(
+                        &job_id_clone,
+                        &req.input,
+                        "failed",
+                        &req.engine,
+                        Some(&req.output),
+                    );
+                }
                 let mut registry = controls_clone.lock().unwrap();
                 registry.remove(&job_id_clone);
                 return;
@@ -170,6 +182,7 @@ pub async fn translate_subtitles(
 
         let total = lines.len();
         let mut translated: Vec<String> = Vec::with_capacity(total);
+        let mut usage = translate::EngineUsage::default();
 
         // Process in batches
         let batch_size = match req.engine.as_str() {
@@ -197,10 +210,20 @@ pub async fn translate_subtitles(
                     "job-completed",
                     serde_json::json!({
                         "job_id": job_id_clone,
-                        "status": "cancelled",
+                        "kind": "translate",
+                            "status": "cancelled",
                         "message": "Translation cancelled",
                     }),
                 );
+                if let Some(stats_state) = app_clone.try_state::<stats::StatsState>() {
+                    stats_state.record_terminal(
+                        &job_id_clone,
+                        &req.input,
+                        "cancelled",
+                        &req.engine,
+                        Some(&req.output),
+                    );
+                }
                 let mut registry = controls_clone.lock().unwrap();
                 registry.remove(&job_id_clone);
                 return;
@@ -244,6 +267,7 @@ pub async fn translate_subtitles(
                         &req.target_lang,
                     )
                     .await
+                    .map(|lines| TranslationReport { lines, usage: None })
                 }
                 "libretranslate" => {
                     let host = req
@@ -257,11 +281,13 @@ pub async fn translate_subtitles(
                         &req.target_lang,
                     )
                     .await
+                    .map(|lines| TranslationReport { lines, usage: None })
                 }
                 "deepl" => {
                     let key = req.api_key.clone().unwrap_or_default();
                     translate::translate_deepl(&key, chunk, &req.source_lang, &req.target_lang)
                         .await
+                        .map(|lines| TranslationReport { lines, usage: None })
                 }
                 "openai" => {
                     let key = req.api_key.clone().unwrap_or_default();
@@ -269,7 +295,7 @@ pub async fn translate_subtitles(
                         .model
                         .clone()
                         .unwrap_or_else(|| "gpt-4o-mini".to_string());
-                    translate::translate_openai(
+                    translate::translate_openai_reported(
                         &key,
                         &model,
                         chunk,
@@ -281,7 +307,7 @@ pub async fn translate_subtitles(
                 "opencode" => {
                     let key = req.api_key.clone().unwrap_or_default();
                     let model = req.model.clone().unwrap_or_default();
-                    translate::translate_opencode(
+                    translate::translate_opencode_reported(
                         &key,
                         &model,
                         chunk,
@@ -293,7 +319,7 @@ pub async fn translate_subtitles(
                 "gemini" => {
                     let key = req.api_key.clone().unwrap_or_default();
                     let model = req.model.clone().unwrap_or_default();
-                    translate::translate_gemini(
+                    translate::translate_gemini_reported(
                         &key,
                         &model,
                         chunk,
@@ -306,6 +332,7 @@ pub async fn translate_subtitles(
                     let key = req.api_key.clone().unwrap_or_default();
                     translate::translate_google(&key, chunk, &req.source_lang, &req.target_lang)
                         .await
+                        .map(|lines| TranslationReport { lines, usage: None })
                 }
                 _ => {
                     let mut q = queue_clone.lock().unwrap();
@@ -315,17 +342,30 @@ pub async fn translate_subtitles(
                         "job-completed",
                         serde_json::json!({
                             "job_id": job_id_clone,
+                            "kind": "translate",
                             "status": "failed",
                             "message": "Unknown translation engine",
                         }),
                     );
+                    if let Some(stats_state) = app_clone.try_state::<stats::StatsState>() {
+                        stats_state.record_terminal(
+                            &job_id_clone,
+                            &req.input,
+                            "failed",
+                            &req.engine,
+                            Some(&req.output),
+                        );
+                    }
                     return;
                 }
             };
 
             match result {
-                Ok(batch_translated) => {
-                    translated.extend(batch_translated);
+                Ok(report) => {
+                    if let Some(batch_usage) = report.usage {
+                        usage.add(batch_usage);
+                    }
+                    translated.extend(report.lines);
                 }
                 Err(e) => {
                     let mut q = queue_clone.lock().unwrap();
@@ -335,10 +375,20 @@ pub async fn translate_subtitles(
                         "job-completed",
                         serde_json::json!({
                             "job_id": job_id_clone,
+                            "kind": "translate",
                             "status": "failed",
                             "message": e.to_string(),
                         }),
                     );
+                    if let Some(stats_state) = app_clone.try_state::<stats::StatsState>() {
+                        stats_state.record_terminal(
+                            &job_id_clone,
+                            &req.input,
+                            "failed",
+                            &req.engine,
+                            Some(&req.output),
+                        );
+                    }
                     return;
                 }
             }
@@ -371,6 +421,20 @@ pub async fn translate_subtitles(
             }),
         );
 
+        // Measure before `translated` is moved into the rebuild call.
+        let stats_words: u64 = lines
+            .iter()
+            .map(|line| stats::count_words(&line.text))
+            .sum();
+        let stats_estimated_input: u64 = lines
+            .iter()
+            .map(|line| stats::estimate_tokens(&line.text))
+            .sum();
+        let stats_estimated_output: u64 = translated
+            .iter()
+            .map(|line| stats::estimate_tokens(line))
+            .sum();
+
         if let Err(e) = rebuild_lines_async(&req.input, translated, &req.output).await {
             let mut q = queue_clone.lock().unwrap();
             q.update_status(&job_id_clone, JobStatus::Failed);
@@ -379,10 +443,29 @@ pub async fn translate_subtitles(
                 "job-completed",
                 serde_json::json!({
                     "job_id": job_id_clone,
-                    "status": "failed",
+                    "kind": "translate",
+                    "kind": "translate",
+                            "status": "failed",
                     "message": e.to_string(),
                 }),
             );
+            if let Some(stats_state) = app_clone.try_state::<stats::StatsState>() {
+                let file = Path::new(&req.input)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or(&req.input);
+                stats_state.record(stats::TranslationRecord {
+                    job_id: &job_id_clone,
+                    file,
+                    status: "failed",
+                    engine: &req.engine,
+                    words: 0,
+                    exact: None,
+                    estimated_input: 0,
+                    estimated_output: 0,
+                    output: Some(&req.output),
+                });
+            }
             let mut registry = controls_clone.lock().unwrap();
             registry.remove(&job_id_clone);
             return;
@@ -401,10 +484,35 @@ pub async fn translate_subtitles(
             "job-completed",
             serde_json::json!({
                 "job_id": job_id_clone,
+                "kind": "translate",
                 "status": "completed",
                 "message": format!("Translated {} lines", total),
+                "output_path": req.output,
             }),
         );
+
+        if let Some(stats_state) = app_clone.try_state::<stats::StatsState>() {
+            let reported = usage.is_reported();
+            let ai_engine = matches!(
+                req.engine.as_str(),
+                "ollama" | "openai" | "opencode" | "gemini"
+            );
+            let file = Path::new(&req.input)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or(&req.input);
+            stats_state.record(stats::TranslationRecord {
+                job_id: &job_id_clone,
+                file,
+                status: "completed",
+                engine: &req.engine,
+                words: stats_words,
+                exact: reported.then_some(usage),
+                estimated_input: if reported || !ai_engine { 0 } else { stats_estimated_input },
+                estimated_output: if reported || !ai_engine { 0 } else { stats_estimated_output },
+                output: Some(&req.output),
+            });
+        }
 
         let mut registry = controls_clone.lock().unwrap();
         registry.remove(&job_id_clone);
@@ -520,10 +628,20 @@ pub async fn run_translation_pipeline(
                     serde_json::json!({
                         "job_id": job_id_clone,
                         "stage": "error",
-                        "status": "failed",
+                        "kind": "translate",
+                            "status": "failed",
                         "message": __msg,
                     }),
                 );
+                if let Some(stats_state) = app_clone.try_state::<stats::StatsState>() {
+                    stats_state.record_terminal(
+                        &job_id_clone,
+                        &req.video_path,
+                        "failed",
+                        &req.engine,
+                        None,
+                    );
+                }
                 let mut registry = controls_clone.lock().unwrap();
                 registry.remove(&job_id_clone);
                 return;
@@ -645,10 +763,20 @@ pub async fn run_translation_pipeline(
                     serde_json::json!({
                         "job_id": job_id_clone,
                         "stage": "error",
-                        "status": "cancelled",
+                        "kind": "translate",
+                            "status": "cancelled",
                         "message": "Translation cancelled",
                     }),
                 );
+                if let Some(stats_state) = app_clone.try_state::<stats::StatsState>() {
+                    stats_state.record_terminal(
+                        &job_id_clone,
+                        &req.video_path,
+                        "cancelled",
+                        &req.engine,
+                        None,
+                    );
+                }
                 let mut registry = controls_clone.lock().unwrap();
                 registry.remove(&job_id_clone);
                 return;
@@ -779,6 +907,19 @@ pub async fn run_translation_pipeline(
             82,
             "Rebuilding subtitle file...",
         );
+        let stats_words: u64 = lines
+            .iter()
+            .map(|line| stats::count_words(&line.text))
+            .sum();
+        let stats_estimated_input: u64 = lines
+            .iter()
+            .map(|line| stats::estimate_tokens(&line.text))
+            .sum();
+        let stats_estimated_output: u64 = translated
+            .iter()
+            .map(|line| stats::estimate_tokens(line))
+            .sum();
+
         if let Err(e) = rebuild_lines_async(&extracted_path, translated, &translated_srt).await {
             let _ = fs::remove_file(&extracted_path);
             fail!(e);
@@ -802,10 +943,20 @@ pub async fn run_translation_pipeline(
                 serde_json::json!({
                     "job_id": job_id_clone,
                     "stage": "error",
-                    "status": "cancelled",
+                    "kind": "translate",
+                            "status": "cancelled",
                     "message": "Translation cancelled",
                 }),
             );
+            if let Some(stats_state) = app_clone.try_state::<stats::StatsState>() {
+                stats_state.record_terminal(
+                    &job_id_clone,
+                    &req.video_path,
+                    "cancelled",
+                    &req.engine,
+                    None,
+                );
+            }
             let mut registry = controls_clone.lock().unwrap();
             registry.remove(&job_id_clone);
             return;
@@ -873,12 +1024,35 @@ pub async fn run_translation_pipeline(
             "job-completed",
             serde_json::json!({
                 "job_id": job_id_clone,
+                "kind": "translate",
                 "stage": "done",
                 "status": "completed",
                 "message": format!("Saved to {}", output_path),
                 "output_path": output_path,
             }),
         );
+
+        if let Some(stats_state) = app_clone.try_state::<stats::StatsState>() {
+            let ai_engine = matches!(
+                req.engine.as_str(),
+                "ollama" | "openai" | "opencode" | "gemini"
+            );
+            let file = Path::new(&req.video_path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or(&req.video_path);
+            stats_state.record(stats::TranslationRecord {
+                job_id: &job_id_clone,
+                file,
+                status: "completed",
+                engine: &req.engine,
+                words: stats_words,
+                exact: None,
+                estimated_input: if ai_engine { stats_estimated_input } else { 0 },
+                estimated_output: if ai_engine { stats_estimated_output } else { 0 },
+                output: Some(&output_path),
+            });
+        }
 
         let mut registry = controls_clone.lock().unwrap();
         registry.remove(&job_id_clone);

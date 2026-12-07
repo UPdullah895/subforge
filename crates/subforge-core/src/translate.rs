@@ -8,9 +8,36 @@ use crate::lines::SubtitleLine;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use thiserror::Error;
 use tokio::io::AsyncWriteExt;
+
+/// Token usage reported by a provider for one translation call. Providers that
+/// do not report usage return `None`, and the caller estimates from text.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EngineUsage {
+    pub input: u64,
+    pub output: u64,
+}
+
+impl EngineUsage {
+    pub fn add(&mut self, other: EngineUsage) {
+        self.input += other.input;
+        self.output += other.output;
+    }
+
+    pub fn is_reported(&self) -> bool {
+        self.input > 0 || self.output > 0
+    }
+}
+
+/// A translation plus whatever token usage the provider was willing to report.
+#[derive(Debug, Clone, Default)]
+pub struct TranslationReport {
+    pub lines: Vec<String>,
+    pub usage: Option<EngineUsage>,
+}
 
 #[derive(Debug, Error)]
 pub enum TranslateError {
@@ -239,7 +266,54 @@ pub async fn translate_openai(
     source: &str,
     target: &str,
 ) -> Result<Vec<String>, TranslateError> {
-    translate_openai_with_base(OPENAI_BASE, api_key, model, lines, source, target).await
+    Ok(
+        translate_openai_reported(api_key, model, lines, source, target)
+            .await?
+            .lines,
+    )
+}
+
+/// OpenAI's chat completion reports `usage` on every response; keep it for the
+/// Home dashboard without changing the public `translate_openai` shape.
+pub async fn translate_openai_reported(
+    api_key: &str,
+    model: &str,
+    lines: &[SubtitleLine],
+    source: &str,
+    target: &str,
+) -> Result<TranslationReport, TranslateError> {
+    translate_openai_reported_with_base(OPENAI_BASE, api_key, model, lines, source, target).await
+}
+
+pub(crate) async fn translate_openai_reported_with_base(
+    base_url: &str,
+    api_key: &str,
+    model: &str,
+    lines: &[SubtitleLine],
+    source: &str,
+    target: &str,
+) -> Result<TranslationReport, TranslateError> {
+    let usage = Arc::new(Mutex::new(EngineUsage::default()));
+    let reported = usage.clone();
+    let translated = translate_resilient(lines, |chunk| {
+        let usage = reported.clone();
+        async move {
+            let (lines, batch_usage) =
+                translate_openai_batch(base_url, api_key, model, chunk, source, target).await?;
+            if let Some(batch_usage) = batch_usage {
+                if let Ok(mut total) = usage.lock() {
+                    total.add(batch_usage);
+                }
+            }
+            Ok(lines)
+        }
+    })
+    .await?;
+    let reported = *usage.lock().unwrap_or_else(|poison| poison.into_inner());
+    Ok(TranslationReport {
+        lines: translated,
+        usage: reported.is_reported().then_some(reported),
+    })
 }
 
 pub(crate) async fn translate_openai_with_base(
@@ -250,10 +324,11 @@ pub(crate) async fn translate_openai_with_base(
     source: &str,
     target: &str,
 ) -> Result<Vec<String>, TranslateError> {
-    translate_resilient(lines, |chunk| {
-        translate_openai_batch(base_url, api_key, model, chunk, source, target)
-    })
-    .await
+    Ok(
+        translate_openai_reported_with_base(base_url, api_key, model, lines, source, target)
+            .await?
+            .lines,
+    )
 }
 
 /// True when a provider body is a GPU-allocation failure rather than a normal API error.
@@ -563,7 +638,7 @@ async fn translate_openai_batch(
     lines: &[SubtitleLine],
     source: &str,
     target: &str,
-) -> Result<Vec<String>, TranslateError> {
+) -> Result<(Vec<String>, Option<EngineUsage>), TranslateError> {
     let target = lang_label(target);
     let source = lang_label(source);
     let url = format!("{}/v1/chat/completions", base_url.trim_end_matches('/'));
@@ -606,7 +681,16 @@ async fn translate_openai_batch(
         .trim();
 
     let translations: Vec<String> = serde_json::from_str(cleaned)?;
-    Ok(translations)
+    let usage = json_resp["usage"]
+        .get("prompt_tokens")
+        .and_then(serde_json::Value::as_u64)
+        .zip(
+            json_resp["usage"]
+                .get("completion_tokens")
+                .and_then(serde_json::Value::as_u64),
+        )
+        .map(|(input, output)| EngineUsage { input, output });
+    Ok((translations, usage))
 }
 
 // ─── OpenCode Zen ───
@@ -756,13 +840,32 @@ pub async fn translate_opencode(
     source: &str,
     target: &str,
 ) -> Result<Vec<String>, TranslateError> {
+    Ok(
+        translate_opencode_reported(api_key, model, lines, source, target)
+            .await?
+            .lines,
+    )
+}
+
+/// Same routing as `translate_opencode`, but keeps the CLI's token counts.
+pub async fn translate_opencode_reported(
+    api_key: &str,
+    model: &str,
+    lines: &[SubtitleLine],
+    source: &str,
+    target: &str,
+) -> Result<TranslationReport, TranslateError> {
     // OpenCode's terms only let its own client use the free models, so a local
     // CLI — when present — is both the intended and the only working route for
     // them. Paid models still work through the API with the user's key.
     if let Some(cli) = find_opencode_cli() {
-        return translate_opencode_cli(&cli, model, lines, source, target).await;
+        return translate_opencode_cli_reported(&cli, model, lines, source, target).await;
     }
-    translate_opencode_with_base(OPENCODE_ZEN_BASE, api_key, model, lines, source, target).await
+    Ok(TranslationReport {
+        lines: translate_opencode_with_base(OPENCODE_ZEN_BASE, api_key, model, lines, source, target)
+            .await?,
+        usage: None,
+    })
 }
 
 /// A locally installed OpenCode CLI, as found by [`detect_opencode_cli`].
@@ -933,6 +1036,21 @@ pub async fn translate_opencode_cli(
     source: &str,
     target: &str,
 ) -> Result<Vec<String>, TranslateError> {
+    Ok(
+        translate_opencode_cli_reported(cli, model, lines, source, target)
+            .await?
+            .lines,
+    )
+}
+
+/// Translate through the CLI and keep the `step_finish` token counts.
+pub async fn translate_opencode_cli_reported(
+    cli: &Path,
+    model: &str,
+    lines: &[SubtitleLine],
+    source: &str,
+    target: &str,
+) -> Result<TranslationReport, TranslateError> {
     if model.trim().is_empty() {
         return Err(TranslateError::Fatal(
             "opencode_model_required: choose an OpenCode model".to_string(),
@@ -1063,6 +1181,7 @@ pub async fn translate_opencode_cli(
     let stdout = String::from_utf8_lossy(&output.stdout);
     let mut text = String::new();
     let mut reported_error: Option<String> = None;
+    let mut usage = EngineUsage::default();
     for line in stdout.lines() {
         let line = line.trim();
         if line.is_empty() {
@@ -1075,6 +1194,17 @@ pub async fn translate_opencode_cli(
             Some("text") => {
                 if let Some(part) = event["part"]["text"].as_str() {
                     text.push_str(part);
+                }
+            }
+            Some("step_finish") => {
+                if let Some(tokens) = event["part"]["tokens"].as_object() {
+                    usage.add(EngineUsage {
+                        input: tokens.get("input").and_then(serde_json::Value::as_u64).unwrap_or(0),
+                        output: tokens
+                            .get("output")
+                            .and_then(serde_json::Value::as_u64)
+                            .unwrap_or(0),
+                    });
                 }
             }
             Some("error") => {
@@ -1097,10 +1227,14 @@ pub async fn translate_opencode_cli(
         )));
     }
 
-    parse_ollama_translations(&text, lines.len()).map_err(|err| {
+    let parsed = parse_ollama_translations(&text, lines.len()).map_err(|err| {
         TranslateError::Api(format!(
             "OpenCode CLI returned an unparseable response from '{model_id}': {err}"
         ))
+    })?;
+    Ok(TranslationReport {
+        lines: parsed,
+        usage: usage.is_reported().then_some(usage),
     })
 }
 
@@ -1362,17 +1496,32 @@ pub async fn translate_gemini(
     source: &str,
     target: &str,
 ) -> Result<Vec<String>, TranslateError> {
-    translate_gemini_with_base(GEMINI_BASE, api_key, model, lines, source, target).await
+    Ok(
+        translate_gemini_reported(api_key, model, lines, source, target)
+            .await?
+            .lines,
+    )
 }
 
-pub(crate) async fn translate_gemini_with_base(
+/// Gemini reports `usageMetadata` on every generateContent response.
+pub async fn translate_gemini_reported(
+    api_key: &str,
+    model: &str,
+    lines: &[SubtitleLine],
+    source: &str,
+    target: &str,
+) -> Result<TranslationReport, TranslateError> {
+    translate_gemini_reported_with_base(GEMINI_BASE, api_key, model, lines, source, target).await
+}
+
+pub(crate) async fn translate_gemini_reported_with_base(
     base_url: &str,
     api_key: &str,
     model: &str,
     lines: &[SubtitleLine],
     source: &str,
     target: &str,
-) -> Result<Vec<String>, TranslateError> {
+) -> Result<TranslationReport, TranslateError> {
     if api_key.trim().is_empty() {
         return Err(TranslateError::Fatal(
             "gemini_auth: no Gemini API key is configured".to_string(),
@@ -1383,10 +1532,42 @@ pub(crate) async fn translate_gemini_with_base(
             "gemini_model_required: choose a Gemini model".to_string(),
         ));
     }
-    translate_resilient(lines, |chunk| {
-        translate_gemini_batch(base_url, api_key, model, chunk, source, target)
+    let usage = Arc::new(Mutex::new(EngineUsage::default()));
+    let reported = usage.clone();
+    let translated = translate_resilient(lines, |chunk| {
+        let usage = reported.clone();
+        async move {
+            let (lines, batch_usage) =
+                translate_gemini_batch(base_url, api_key, model, chunk, source, target).await?;
+            if let Some(batch_usage) = batch_usage {
+                if let Ok(mut total) = usage.lock() {
+                    total.add(batch_usage);
+                }
+            }
+            Ok(lines)
+        }
     })
-    .await
+    .await?;
+    let reported = *usage.lock().unwrap_or_else(|poison| poison.into_inner());
+    Ok(TranslationReport {
+        lines: translated,
+        usage: reported.is_reported().then_some(reported),
+    })
+}
+
+pub(crate) async fn translate_gemini_with_base(
+    base_url: &str,
+    api_key: &str,
+    model: &str,
+    lines: &[SubtitleLine],
+    source: &str,
+    target: &str,
+) -> Result<Vec<String>, TranslateError> {
+    Ok(
+        translate_gemini_reported_with_base(base_url, api_key, model, lines, source, target)
+            .await?
+            .lines,
+    )
 }
 
 async fn translate_gemini_batch(
@@ -1396,7 +1577,7 @@ async fn translate_gemini_batch(
     lines: &[SubtitleLine],
     source: &str,
     target: &str,
-) -> Result<Vec<String>, TranslateError> {
+) -> Result<(Vec<String>, Option<EngineUsage>), TranslateError> {
     let source = lang_label(source);
     let target = lang_label(target);
     let prompt = translation_prompt(&source, &target, &lines_as_json(lines), lines.len());
@@ -1457,11 +1638,21 @@ async fn translate_gemini_batch(
             "gemini_empty: Gemini model '{model}' returned no translation"
         )));
     }
-    parse_ollama_translations(&text, lines.len()).map_err(|err| {
+    let parsed = parse_ollama_translations(&text, lines.len()).map_err(|err| {
         TranslateError::Api(format!(
             "Gemini returned an unparseable response from '{model}': {err}"
         ))
-    })
+    })?;
+    let usage = json_resp["usageMetadata"]
+        .get("promptTokenCount")
+        .and_then(serde_json::Value::as_u64)
+        .zip(
+            json_resp["usageMetadata"]
+                .get("candidatesTokenCount")
+                .and_then(serde_json::Value::as_u64),
+        )
+        .map(|(input, output)| EngineUsage { input, output });
+    Ok((parsed, usage))
 }
 
 fn gemini_error(status: reqwest::StatusCode, body: &str) -> TranslateError {
@@ -1826,6 +2017,54 @@ mod http_tests {
         assert_eq!(out, vec!["Hola"]);
         let p = seen.lock().unwrap().clone();
         assert!(p.contains("from English to Spanish"), "{p}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn openai_reports_token_usage() {
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(|| async {
+                Json(serde_json::json!({
+                    "choices": [{"message": {"content": "[\"Hola\"]"}}],
+                    "usage": {"prompt_tokens": 120, "completion_tokens": 30}
+                }))
+            }),
+        );
+        let base = serve(app).await;
+        let report = translate_openai_reported_with_base(&base, "k", "m", &lines(), "en", "es")
+            .await
+            .unwrap();
+        assert_eq!(report.lines, vec!["Hola"]);
+        assert_eq!(
+            report.usage,
+            Some(EngineUsage {
+                input: 120,
+                output: 30
+            })
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn gemini_reports_token_usage() {
+        let app = Router::new().fallback(|| async {
+            Json(serde_json::json!({
+                "candidates": [{"content": {"parts": [{"text": "[\"Hola\"]"}]}}],
+                "usageMetadata": {"promptTokenCount": 90, "candidatesTokenCount": 12}
+            }))
+        });
+        let base = serve(app).await;
+        let report =
+            translate_gemini_reported_with_base(&base, "k", "gemini-3.5-flash-lite", &lines(), "en", "es")
+                .await
+                .unwrap();
+        assert_eq!(report.lines, vec!["Hola"]);
+        assert_eq!(
+            report.usage,
+            Some(EngineUsage {
+                input: 90,
+                output: 12
+            })
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]

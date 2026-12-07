@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref } from "vue";
 import { isTauri } from "../api/client";
 import { Minus, Square, Copy, X } from "lucide-vue-next";
+import NotificationBell from "./NotificationBell.vue";
 
 // This same frontend bundle is served plain by the Axum server in a browser
 // tab (no window to control) as well as embedded in the Tauri desktop shell
@@ -92,6 +93,7 @@ onUnmounted(() => {
     </div>
 
     <div class="flex items-stretch h-full shrink-0">
+      <NotificationBell />
       <button
         class="w-11 flex items-center justify-center text-text-secondary hover:bg-bg-hover transition-colors"
         :aria-label="'Minimize'"
