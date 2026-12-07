@@ -46,6 +46,9 @@ pub struct MediaInfo {
     /// A hint only: WebKit can still reject a "playable" file. The frontend tries
     /// native playback and calls `editor_prepare_preview(force = true)` on error.
     pub playable: bool,
+    /// False when the Linux WebKit process has no usable audio sink; creating a
+    /// <video> in that state aborts WebKitWebProcess instead of firing `error`.
+    pub video_safe: bool,
     pub reason: Option<String>,
 }
 
@@ -243,7 +246,13 @@ fn probe_sync(path: &str) -> Result<MediaInfo, String> {
         || format.contains("mov")
         || format.contains("webm");
     let playable = video_ok && audio_ok && container_ok;
-    let reason = if playable {
+    let video_safe = gstreamer_audio_sink_available();
+    let reason = if !video_safe {
+        Some(
+            "the Linux WebKit media stack has no audio sink; install gst-plugins-good or use an external player"
+                .to_string(),
+        )
+    } else if playable {
         None
     } else if video_codec.is_none() {
         Some("this file has no video stream".to_string())
@@ -271,8 +280,30 @@ fn probe_sync(path: &str) -> Result<MediaInfo, String> {
         height,
         streams,
         playable,
+        video_safe,
         reason,
     })
+}
+
+/// WebKitGTK aborts its web process when GStreamer cannot create
+/// `autoaudiosink`; probe it before the frontend creates a <video> element.
+/// If the inspector tool is absent, do not block playback (the bundled plugin
+/// is still allowed to try).
+fn gstreamer_audio_sink_available() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(output) = Command::new("gst-inspect-1.0")
+            .arg("autoaudiosink")
+            .output()
+        else {
+            return true;
+        };
+        output.status.success()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
 }
 
 #[tauri::command]

@@ -12,6 +12,8 @@ const script = join(__dirname, "check-rpm-requires.mjs");
 const RPM_OUTPUT = `/bin/sh
 (ffmpeg or ffmpeg-free)
 (vulkan-loader or libvulkan1)
+gstreamer1-plugins-good
+gstreamer1-libav
 libc.so.6()(64bit)
 mkvtoolnix
 rpmlib(CompressedFileNames) <= 3.0.4-1

@@ -723,6 +723,7 @@
     "extractFailed": "Could not extract the subtitle track",
     "extracted": "Subtitle track extracted",
     "unsaved": "unsaved",
-    "openExternalPlayer": "Open in external player"
+    "openExternalPlayer": "Open in external player",
+    "videoUnsafe": "The video preview is disabled because WebKit has no GStreamer audio sink (it would crash). Install gst-plugins-good, or open the file in an external player."
   }
 }

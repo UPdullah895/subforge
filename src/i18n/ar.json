@@ -723,6 +723,7 @@
     "extractFailed": "تعذّر استخراج مسار الترجمة",
     "extracted": "استُخرج مسار الترجمة",
     "unsaved": "غير محفوظ",
-    "openExternalPlayer": "فتح في مشغل خارجي"
+    "openExternalPlayer": "فتح في مشغل خارجي",
+    "videoUnsafe": "معاينة الفيديو معطّلة لأن WebKit لا يجد GStreamer audio sink (قد ينهار). ثبّت gst-plugins-good أو افتح الملف في مشغل خارجي."
   }
 }

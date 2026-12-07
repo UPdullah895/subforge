@@ -56,6 +56,8 @@ const activeText = computed(() =>
   editor.activeCue ? editor.activeCue.text.replace(/\\N/gi, "\n") : ""
 );
 
+const canRenderVideo = computed(() => editor.media.videoSafe !== false);
+
 const encodingLabel = computed(() => (editor.encoding || "utf-8").toUpperCase());
 
 function displayText(cue: EditorCue): string {
@@ -448,7 +450,7 @@ onBeforeUnmount(() => {
             <!-- Video and the in-memory subtitle overlay -->
             <div class="relative overflow-hidden rounded-lg border border-border bg-black">
               <video
-                v-if="videoSrc"
+                v-if="videoSrc && canRenderVideo"
                 ref="video"
                 :src="videoSrc"
                 class="aspect-video w-full bg-black"
@@ -459,8 +461,15 @@ onBeforeUnmount(() => {
                 @pause="onPause"
                 @error="onVideoError"
               />
-              <div v-else class="flex aspect-video items-center justify-center text-sm text-text-muted">
-                {{ t("editor.noVideo") }}
+              <div v-else class="flex aspect-video flex-col items-center justify-center gap-2 p-4 text-center text-sm text-text-muted">
+                <template v-if="videoSrc && !canRenderVideo">
+                  <AlertTriangle class="h-6 w-6 text-warning" />
+                  <p class="max-w-md text-warning">{{ t("editor.videoUnsafe") }}</p>
+                  <button class="editor-secondary" @click="openInPlayer">
+                    {{ t("editor.openExternalPlayer") }}
+                  </button>
+                </template>
+                <template v-else>{{ t("editor.noVideo") }}</template>
               </div>
               <div
                 v-if="showOverlay && activeText"

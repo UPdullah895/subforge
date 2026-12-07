@@ -21,6 +21,7 @@ export interface EditorMedia {
   height?: number | null;
   streams: EditorStream[];
   playable: boolean;
+  videoSafe?: boolean;
   reason?: string | null;
 }
 
@@ -62,6 +63,7 @@ const EMPTY_MEDIA: EditorMedia = {
   height: null,
   streams: [],
   playable: false,
+  videoSafe: true,
   reason: null,
 };
 
