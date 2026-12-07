@@ -653,6 +653,16 @@ fn save_subtitle_sync(request: SaveSubtitleRequest) -> Result<EditorSubtitle, St
     }
     doc.cues = cues;
     let bytes = doc.to_bytes();
+    if destination.is_file() {
+        let name = destination
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("subtitle");
+        let original = destination.with_file_name(format!("{name}.orig"));
+        if !original.exists() {
+            let _ = std::fs::copy(&destination, &original);
+        }
+    }
     atomic_write(&destination, &bytes)?;
     Ok(editor_subtitle_from_doc(&destination, &doc))
 }

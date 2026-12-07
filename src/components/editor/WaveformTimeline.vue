@@ -63,10 +63,12 @@ function draw(): void {
   ctx.clearRect(0, 0, width, height);
 
   const styles = getComputedStyle(el);
-  const border = styles.getPropertyValue("--border").trim() || "#333";
-  const textMuted = styles.getPropertyValue("--muted-foreground").trim() || "#888";
-  const accent = styles.getPropertyValue("--accent").trim() || "#7c6cff";
-  const foreground = styles.getPropertyValue("--foreground").trim() || "#ddd";
+  const css = (name: string, fallback: string) =>
+    styles.getPropertyValue(name).trim() || fallback;
+  const border = css("--color-border", css("--border", "#333"));
+  const textMuted = css("--color-text-muted", css("--muted-foreground", "#888"));
+  const accent = css("--color-accent", css("--accent", "#6366f1"));
+  const foreground = css("--color-text-primary", css("--foreground", "#ddd"));
 
   const ruler = 24;
   const lane = 34;

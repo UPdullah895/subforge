@@ -94,6 +94,11 @@ export const useEditorStore = defineStore("editor", () => {
   const currentMs = ref(0);
   const durationMs = ref(0);
   const zoom = ref(40);
+  const maxZoom = computed(() => {
+    const seconds = durationMs.value / 1000;
+    if (!seconds) return 200;
+    return Math.max(0.05, Math.min(200, 16_000 / seconds));
+  });
   const waveform = ref<EditorWaveform | null>(null);
   const waveformLoading = ref(false);
   const loading = ref(false);
@@ -142,6 +147,7 @@ export const useEditorStore = defineStore("editor", () => {
       videoPath.value = info.path;
       media.value = info;
       durationMs.value = info.durationMs;
+      fitZoom();
       // A sidecar subtitle is the common case; do not overwrite one already open.
       if (!subtitlePath.value) {
         try {
@@ -261,6 +267,15 @@ export const useEditorStore = defineStore("editor", () => {
     currentMs.value = Math.max(0, Math.min(ms, durationMs.value || ms));
   }
 
+  function fitZoom(): void {
+    const seconds = durationMs.value / 1000;
+    if (!seconds) {
+      zoom.value = 40;
+      return;
+    }
+    zoom.value = Math.max(0.05, Math.min(maxZoom.value, 900 / seconds));
+  }
+
   function editCue(
     id: string,
     patch: Partial<Pick<EditorCue, "startMs" | "endMs" | "text">>
@@ -363,6 +378,7 @@ export const useEditorStore = defineStore("editor", () => {
     currentMs,
     durationMs,
     zoom,
+    maxZoom,
     waveform,
     waveformLoading,
     loading,
@@ -379,6 +395,7 @@ export const useEditorStore = defineStore("editor", () => {
     preparePreview,
     select,
     setCurrent,
+    fitZoom,
     editCue,
     addCue,
     deleteCue,

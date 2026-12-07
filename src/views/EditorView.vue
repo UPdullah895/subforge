@@ -224,8 +224,7 @@ function setFromPlayhead(edge: "start" | "end"): void {
 }
 
 function fitZoom(): void {
-  if (!editor.durationMs) return;
-  editor.zoom = Math.max(5, Math.min(200, 900 / (editor.durationMs / 1000)));
+  editor.fitZoom();
 }
 
 function onVideoError(): void {
@@ -249,6 +248,7 @@ function onMetadata(): void {
   if (!video.value) return;
   if (Number.isFinite(video.value.duration)) {
     editor.durationMs = Math.max(editor.durationMs, video.value.duration * 1000);
+    if (editor.zoom > editor.maxZoom) editor.fitZoom();
   }
 }
 
@@ -559,11 +559,11 @@ onBeforeUnmount(() => {
               <div class="mb-2 flex items-center justify-between gap-2">
                 <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.waveform") }}</h2>
                 <div class="flex items-center gap-1">
-                  <button class="editor-tool" :title="t('editor.zoomOut')" @click="editor.zoom = Math.max(5, editor.zoom / 1.5)">
+                  <button class="editor-tool" :title="t('editor.zoomOut')" @click="editor.zoom = Math.max(0.05, editor.zoom / 1.5)">
                     <ZoomOut class="h-3.5 w-3.5" />
                   </button>
                   <button class="editor-tool" :title="t('editor.fit')" @click="fitZoom">{{ t("editor.fit") }}</button>
-                  <button class="editor-tool" :title="t('editor.zoomIn')" @click="editor.zoom = Math.min(200, editor.zoom * 1.5)">
+                  <button class="editor-tool" :title="t('editor.zoomIn')" @click="editor.zoom = Math.min(editor.maxZoom, editor.zoom * 1.5)">
                     <ZoomIn class="h-3.5 w-3.5" />
                   </button>
                 </div>

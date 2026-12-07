@@ -259,3 +259,30 @@ translation tag validation/cost/originalText lifetime; CPS/CPL; phase-0 contract
 
 The plan is ready to execute once these are confirmed; until then, no editor code, no version
 bump, no tag/release.
+
+
+## 16. Implementation status (branch `feat/editor`)
+
+Implemented in the first working slice:
+
+- Sidebar entry **Editor** (old pages remain visible) and a compact toolbar.
+- Video probe, native `<video>` playback, subtitle overlay from the in-memory cues, and an
+  automatic preview fallback command (remux first, transcode only when needed).
+- Waveform peaks from ffmpeg, canvas ruler/cue lanes/playhead, click-to-seek, zoom and
+  dragging cue boundaries.
+- Virtualised-agnostic table for now (all rows; virtualisation remains a phase-6 optimisation),
+  inline start/end/text editing, add/delete, set start/end from playhead, undo/redo, offset.
+- Subtitle load/save through the core document model; existing cues are cloned by source index so
+  ASS style/actor fields survive editing; new cues use format defaults. Atomic write and `.orig`
+  backup are **not** all in this slice yet.
+- Sidecar discovery (`movie.ar.srt`), audio-track picker for the waveform, embedded subtitle
+  track extraction.
+- Translate and Transcribe currently open the old pages (the editor panels are phase 4/5).
+- Asset protocol enabled with an explicit scope and `bundleMediaFramework`; the Linux dev build
+  needs `GST_PLUGIN_PATH` or the Tauri-fetched asset GStreamer plugin.
+- Tests: editor store (4), editor backend (5), plus the existing suites; `vue-tsc`, lint and
+  production build pass.
+
+Known gaps against the M4 checklist that remain before release: path-token registry, Range/CSP
+proof, raw waveform binary transport, ASS/VTT round-trip corpus, full save hardening/unsaved
+modal, translation tag validation, and 2,000-cue virtualisation.

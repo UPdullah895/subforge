@@ -3,6 +3,24 @@
 All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Editor workspace (first slice).** A new page beside the existing tools: open a video and a
+  subtitle, play with a live subtitle overlay, edit the cue table under the video, drag cue
+  boundaries on the waveform, seek/zoom, offset timing, extract embedded subtitle tracks, and
+  save atomically with a `.orig` backup. Sidecar subtitles are found next to the video.
+- **Preview fallback for unplayable files.** If WebKit rejects the container/codec, SubForge
+  remuxes to MP4 first and only transcodes to an H.264/AAC proxy when needed; the source file is
+  never modified. The AppImage bundles the Tauri asset GStreamer plugin.
+- The Editor is additive: Subtitles, Audio, Speech to Text and Translate remain available. The
+  Translate and Transcribe buttons still open those pages until their editor panels land.
+
+### Notes
+- Video playback on Linux needs the asset GStreamer plugin; the release bundles it, while a
+  development run needs Tauri's cached plugin on `GST_PLUGIN_PATH`.
+- The editor is desktop-only in this slice; the browser server shows an explicit notice.
+
 ## [0.4.5] - 2026-12-07
 
 ### Added
