@@ -62,14 +62,18 @@
         "depends": [
           "mkvtoolnix",
           "ffmpeg",
-          "libvulkan1"
+          "libvulkan1",
+          "gstreamer1.0-plugins-good",
+          "gstreamer1.0-libav"
         ]
       },
       "rpm": {
         "depends": [
           "mkvtoolnix",
           "(ffmpeg or ffmpeg-free)",
-          "(vulkan-loader or libvulkan1)"
+          "(vulkan-loader or libvulkan1)",
+          "gstreamer1-plugins-good",
+          "gstreamer1-libav"
         ]
       },
       "appimage": {
