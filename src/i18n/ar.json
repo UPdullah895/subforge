@@ -363,7 +363,7 @@
     "errorOpencodeEmpty": "أعاد نموذج OpenCode Zen إجابة فارغة. جرّب نموذجاً آخر.",
     "errorOpencodeCliFailed": "فشل تشغيل OpenCode CLI. على ويندوز افتح الطرفية وتأكد من تثبيت `opencode` وتسجيل الدخول (`opencode auth login`) ثم أعد المحاولة. التفاصيل: {detail}",
     "errorGeminiAuth": "رفض Gemini مفتاح API. أنشئ مفتاحاً جديداً من aistudio.google.com/apikey.",
-    "errorGeminiRateLimited": "الطبقة المجانية من Gemini وصلت حد الطلبات. انتظر دقيقة أو اختر نموذجاً مجانياً آخر.",
+    "errorGeminiRateLimited": "الطبقة المجانية من Gemini تسمح بـ5 طلبات في الدقيقة و20 طلباً في اليوم لهذا النموذج. انتظر دقيقة، أو اختر Flash-Lite، أو فعّل الفوترة.",
     "errorGeminiModelRequired": "اختر نموذج Gemini قبل الترجمة.",
     "errorGeminiEmpty": "أعاد Gemini ترجمة فارغة. جرّب نموذجاً آخر.",
     "deeplUnsupportedSuffix": "(غير مدعومة في DeepL)",
@@ -418,7 +418,8 @@
     "translationJobs": "مهام الترجمة",
     "noSubtitleSelected": "لم يتم تحديد ترجمة",
     "noSubtitleSelectedDesc": "افتح ملف ترجمة واختر محرك ترجمة للبدء.",
-    "errorOutOfMemory": "النموذج لم يتّسع في ذاكرة كرت الشاشة. أغلق التطبيقات التي تستخدم الكرت (الألعاب، المتصفح بالفيديو)، أو اختر نموذجًا أصغر، أو شغّل الترجمة على المعالج."
+    "errorOutOfMemory": "النموذج لم يتّسع في ذاكرة كرت الشاشة. أغلق التطبيقات التي تستخدم الكرت (الألعاب، المتصفح بالفيديو)، أو اختر نموذجًا أصغر، أو شغّل الترجمة على المعالج.",
+    "errorGeminiBusy": "خوادم Gemini مشغولة الآن (HTTP 503). أعاد البرنامج المحاولة تلقائياً؛ انتظر قليلاً أو اختر نموذجاً آخر."
   },
   "settings": {
     "title": "الإعدادات",

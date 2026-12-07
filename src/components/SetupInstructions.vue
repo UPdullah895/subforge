@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { X } from "lucide-vue-next";
 import { useI18n } from "vue-i18n";
+import LinkifiedText from "./LinkifiedText.vue";
 
 const { t } = useI18n();
 
@@ -33,7 +34,7 @@ const emit = defineEmits<{
     </p>
     <p class="text-xs text-text-secondary">
       <strong class="text-text-primary">{{ t("translate.setup") }}:</strong>
-      {{ setup }}
+      <LinkifiedText :text="setup" />
     </p>
     <p class="text-xs text-text-secondary">
       <strong class="text-text-primary">{{ t("translate.security") }}:</strong>

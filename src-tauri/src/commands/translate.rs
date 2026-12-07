@@ -190,7 +190,7 @@ pub async fn translate_subtitles(
             // Free Zen models are slower and rate-limited; smaller batches keep
             // one bad request from wasting a whole screen of cues.
             "opencode" => 40,
-            "gemini" => 40,
+            "gemini" => 80,
             _ => 10,
         };
 
@@ -742,7 +742,7 @@ pub async fn run_translation_pipeline(
             // Free Zen models are slower and rate-limited; smaller batches keep
             // one bad request from wasting a whole screen of cues.
             "opencode" => 40,
-            "gemini" => 40,
+            "gemini" => 80,
             _ => 10,
         };
 

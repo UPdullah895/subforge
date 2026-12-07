@@ -363,7 +363,7 @@
     "errorOpencodeEmpty": "The OpenCode Zen model returned an empty answer. Try another model.",
     "errorOpencodeCliFailed": "The OpenCode CLI failed to run. On Windows, open a terminal and check that `opencode` is installed and signed in (`opencode auth login`), then retry. Details: {detail}",
     "errorGeminiAuth": "Gemini rejected the API key. Create a new key at aistudio.google.com/apikey.",
-    "errorGeminiRateLimited": "Gemini's free tier is rate-limited right now. Wait a minute or pick another free model.",
+    "errorGeminiRateLimited": "Gemini's free tier allows only 5 requests per minute and 20 per day for this model. Wait a minute, choose Flash-Lite, or enable billing.",
     "errorGeminiModelRequired": "Choose a Gemini model before translating.",
     "errorGeminiEmpty": "Gemini returned an empty translation. Try another model.",
     "deeplUnsupportedSuffix": "(not supported by DeepL)",
@@ -418,7 +418,8 @@
     "translationJobs": "Translation Jobs",
     "noSubtitleSelected": "No subtitle selected",
     "noSubtitleSelectedDesc": "Open a subtitle file and choose a translation engine to get started.",
-    "errorOutOfMemory": "The model did not fit in the GPU's memory. Close other GPU apps (games, browsers with video), pick a smaller model, or run the translation on the CPU."
+    "errorOutOfMemory": "The model did not fit in the GPU's memory. Close other GPU apps (games, browsers with video), pick a smaller model, or run the translation on the CPU.",
+    "errorGeminiBusy": "Gemini's servers are busy right now (HTTP 503). The app retried a few times; wait a moment or choose another model."
   },
   "settings": {
     "title": "Settings",

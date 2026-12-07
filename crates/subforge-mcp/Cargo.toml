@@ -1,6 +1,6 @@
 [package]
 name = "subforge-mcp"
-version = "0.4.4"
+version = "0.4.5"
 description = "MCP server for SubForge: lets an AI agent inspect and edit subtitle/media files"
 authors = ["UPdullah895"]
 license = "GPL-3.0-only"

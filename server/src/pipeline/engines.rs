@@ -25,7 +25,7 @@ pub fn batch_size(engine: &str) -> usize {
     match engine {
         "ollama" | "openai" => 25,
         "opencode" => 40,
-        "gemini" => 40,
+        "gemini" => 80,
         _ => 10,
     }
 }

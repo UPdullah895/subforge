@@ -1,6 +1,6 @@
 [package]
 name = "subforge-server"
-version = "0.4.4"
+version = "0.4.5"
 description = "SubForge server: REST and WebSocket API for the SubForge subtitle toolkit"
 authors = ["UPdullah895"]
 license = "GPL-3.0-only"

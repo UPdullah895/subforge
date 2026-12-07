@@ -3,12 +3,19 @@
 All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.4.5] - 2026-12-07
 
 ### Added
 - **A Home dashboard is now the first screen.** It shows the words you translated, AI tokens (exact when the provider reports them, estimated otherwise), completed/failed/cancelled jobs, a rotating tip, recent activity, and the last five releases from this changelog.
 - **Updates from inside the app.** Home checks for a signed update, shows the release notes, downloads and installs it with progress, and offers a restart. Package-managed installs (deb/rpm/AUR) open the release page instead.
 - **A notification bell in the title bar.** It records an available update and translation/transcription jobs that finish, fail or are cancelled while you are on another page or the window is unfocused. Notifications persist locally, deduplicate update versions, group job bursts and expire after 30 days.
+
+### Fixed
+- **Gemini 503 "model is experiencing high demand" no longer fails the file immediately.** Transient 500/502/503/504 responses are retried three times with backoff on the same batch instead of being split into more requests; only then does the job fail with an actionable message.
+- **Gemini's free-tier limits are explained in the app.** A 429 now says the tier allows 5 requests/minute and 20/day for that model, instead of a generic rate-limit error. The per-request batch is larger (80 cues), so a normal episode needs fewer requests.
+- **Gemini setup links are clickable.** The API-key page is rendered as an underlined link with an external-link icon in Settings, the translation page and the setup instructions, and opens the system browser; it is no longer text you have to copy.
+- **Clearing notifications no longer opens a native confirmation dialog.** One click clears the list.
+- **The engine-picker grid no longer nests a button inside a button.** The help button is now inside an accessible `div role="button"` with keyboard support, removing the Vue/HTML validation warning.
 
 ### Notes
 - Statistics are local to this installation, start at zero on the first job, and never leave the machine. There is no account, telemetry or cloud sync.

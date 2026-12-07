@@ -62,7 +62,8 @@ export function isFatalEngineError(message: string): boolean {
     message.startsWith("opencode_cli_failed:") ||
     message.startsWith("gemini_auth:") ||
     message.startsWith("gemini_model_required:") ||
-    message.startsWith("gemini_rate_limited:")
+    message.startsWith("gemini_rate_limited:") ||
+    message.startsWith("gemini_busy:")
   );
 }
 
@@ -103,6 +104,9 @@ export function mapJobErrorMessage(message?: string): string | undefined {
   }
   if (message?.startsWith("gemini_rate_limited:")) {
     return i18n.global.t("translate.errorGeminiRateLimited");
+  }
+  if (message?.startsWith("gemini_busy:")) {
+    return i18n.global.t("translate.errorGeminiBusy");
   }
   if (message?.startsWith("gemini_model_required:")) {
     return i18n.global.t("translate.errorGeminiModelRequired");

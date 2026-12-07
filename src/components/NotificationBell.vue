@@ -64,7 +64,6 @@ function markAll(): void {
 }
 
 function clearAll(): void {
-  if (!confirm(t("notifications.clearConfirm"))) return;
   notifications.clear();
 }
 

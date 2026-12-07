@@ -61,11 +61,15 @@ pub enum TranslateError {
     /// the UI matches to show an actionable message.
     #[error("out_of_memory: {0}")]
     OutOfMemory(String),
-    /// A failure no retry can fix (bad key, rate limit, unknown model). Kept
+    /// A failure no retry can fix (bad key, quota exhausted, unknown model). Kept
     /// distinct from `Api` because `translate_resilient` retries `Api` errors
     /// by splitting the batch, which would turn one 401 into dozens of calls.
     #[error("{0}")]
     Fatal(String),
+    /// A transient upstream failure (HTTP 500/502/503/504) worth retrying with
+    /// the same batch; splitting only multiplies the load on an overloaded server.
+    #[error("{0}")]
+    Retryable(String),
 }
 
 /// Send a request, distinguishing a connection-refused/unreachable-host
@@ -208,7 +212,8 @@ No markdown, no explanations.\n\n{texts}\n\nReturn: [\"...\", \"...\"]",
 /// Run `call` over `lines`; when a batch comes back with the wrong number of
 /// entries (models merge or drop cues) or unparseable, split it in half and
 /// retry, down to single cues, so one bad batch never misaligns or fails the
-/// whole file. Connection/HTTP errors are not retried.
+/// whole file. Transient upstream failures are retried with the same batch;
+/// splitting them would multiply the load on an overloaded server.
 async fn translate_resilient<'a, F, Fut>(
     lines: &'a [SubtitleLine],
     mut call: F,
@@ -225,7 +230,25 @@ where
         if chunk.is_empty() {
             continue;
         }
-        match call(chunk).await {
+
+        // A 503/502 is the server asking for time, not a malformed batch. Three
+        // short retries ride out a demand spike; only then does the job fail.
+        let mut attempt = 0u32;
+        let result = loop {
+            match call(chunk).await {
+                Err(TranslateError::Retryable(_)) if attempt < 3 => {
+                    attempt += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(
+                        750u64 * (1u64 << attempt),
+                    ))
+                    .await;
+                    continue;
+                }
+                other => break other,
+            }
+        };
+
+        match result {
             Ok(t) if t.len() == chunk.len() => out.extend(t),
             Ok(t) if chunk.len() == 1 && !t.is_empty() => out.push(t.join(" ")),
             Ok(_) | Err(TranslateError::Api(_)) | Err(TranslateError::Json(_))
@@ -1662,8 +1685,18 @@ fn gemini_error(status: reqwest::StatusCode, body: &str) -> TranslateError {
                 .to_string(),
         ),
         429 => TranslateError::Fatal(
-            "gemini_rate_limited: the Gemini free tier is rate-limited right now".to_string(),
+            "gemini_rate_limited: the Gemini free tier allows 5 requests per minute and 20 per \
+             day for this model; wait a minute, choose Flash-Lite, or enable billing"
+                .to_string(),
         ),
+        // Google overloads a model from time to time and returns 503 (sometimes
+        // 500/502/504). Retrying the same batch is the right move; splitting it
+        // into smaller calls only adds to the spike.
+        500 | 502 | 503 | 504 => TranslateError::Retryable(format!(
+            "gemini_busy: Gemini is temporarily unavailable (HTTP {}); retry in a moment or pick \
+             another model",
+            status.as_u16()
+        )),
         _ => TranslateError::Api(api_error_message("Gemini", status, body)),
     }
 }

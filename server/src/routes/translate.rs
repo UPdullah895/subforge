@@ -263,7 +263,7 @@ pub async fn translate_subtitles(
             let batch_size = match req_engine.as_str() {
                 "ollama" | "openai" => 25,
                 "opencode" => 40,
-                "gemini" => 40,
+                "gemini" => 80,
                 _ => 10,
             };
 

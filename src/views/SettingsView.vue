@@ -8,6 +8,7 @@ import { useSubtitleSourcesStore } from "../stores/subtitleSourcesStore";
 import { useUpdateStore } from "../stores/updateStore";
 import { apiInvoke } from "../api/client";
 import SetupInstructions from "../components/SetupInstructions.vue";
+import LinkifiedText from "../components/LinkifiedText.vue";
 import DependenciesPanel from "../components/DependenciesPanel.vue";
 import ToolPathField from "../components/ToolPathField.vue";
 import SecretField from "../components/SecretField.vue";
@@ -687,7 +688,7 @@ onMounted(async () => {
                   testid="input-gemini-key"
                   :placeholder="t('translate.geminiPlaceholder')"
                 />
-                <p class="mt-1 text-xs text-text-muted">{{ t("translate.geminiKeyHint") }}</p>
+                <p class="mt-1 text-xs text-text-muted"><LinkifiedText :text="t('translate.geminiKeyHint')" /></p>
               </div>
               <div>
                 <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.modelLabel") }}</label>

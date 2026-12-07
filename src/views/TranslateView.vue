@@ -13,6 +13,7 @@ import { JOB_STATUS, type JobStatus } from "../constants/jobStatus";
 import { useAppStore } from "../stores/appStore";
 import ErrorBanner from "../components/ErrorBanner.vue";
 import SetupInstructions from "../components/SetupInstructions.vue";
+import LinkifiedText from "../components/LinkifiedText.vue";
 import {
   FolderOpen,
   Languages,
@@ -525,7 +526,7 @@ onUnmounted(() => {
               :placeholder="t('translate.geminiPlaceholder')"
               class="w-full px-4 py-2.5 rounded-lg bg-bg-secondary border border-border text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-accent"
             />
-            <p class="text-xs text-text-muted mt-1">{{ t("translate.geminiKeyHint") }}</p>
+            <p class="text-xs text-text-muted mt-1"><LinkifiedText :text="t('translate.geminiKeyHint')" /></p>
           </div>
           <div>
             <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.modelLabel") }}</label>
