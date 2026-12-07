@@ -1,6 +1,7 @@
 pub mod commands;
 pub mod config;
 pub mod credentials;
+pub mod editor;
 pub mod jobs;
 pub mod secrets;
 pub mod self_test;
@@ -134,6 +135,13 @@ pub fn run() {
             subtitle_sources_cmds::check_subsource_status,
             paths_cmds::path_is_dir,
             update_cmds::update_support,
+            editor::editor_probe,
+            editor::editor_prepare_preview,
+            editor::editor_waveform,
+            editor::editor_load_subtitle,
+            editor::editor_save_subtitle,
+            editor::editor_extract_subtitle,
+            editor::editor_find_sidecar,
             stats::home_stats,
             stats::reset_home_stats,
             jobs_cmds::cancel_job,

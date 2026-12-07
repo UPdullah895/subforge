@@ -25,7 +25,18 @@
       "csp": null,
       "capabilities": [
         "default"
-      ]
+      ],
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$HOME/**",
+          "$TEMP/**",
+          "$CACHE/**",
+          "/run/media/**",
+          "/media/**",
+          "/mnt/**"
+        ]
+      }
     }
   },
   "bundle": {
@@ -48,10 +59,21 @@
     ],
     "linux": {
       "deb": {
-        "depends": ["mkvtoolnix", "ffmpeg", "libvulkan1"]
+        "depends": [
+          "mkvtoolnix",
+          "ffmpeg",
+          "libvulkan1"
+        ]
       },
       "rpm": {
-        "depends": ["mkvtoolnix", "(ffmpeg or ffmpeg-free)", "(vulkan-loader or libvulkan1)"]
+        "depends": [
+          "mkvtoolnix",
+          "(ffmpeg or ffmpeg-free)",
+          "(vulkan-loader or libvulkan1)"
+        ]
+      },
+      "appimage": {
+        "bundleMediaFramework": true
       }
     },
     "macOS": {

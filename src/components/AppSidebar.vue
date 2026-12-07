@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import { useAppStore } from "../stores/appStore";
 import {
   House,
+  Clapperboard,
   Subtitles,
   Music,
   Mic,
@@ -21,7 +22,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (
     e: "navigate",
-    view: "home" | "subtitle" | "audio" | "batch" | "transcribe" | "translate" | "settings"
+    view: "home" | "editor" | "subtitle" | "audio" | "batch" | "transcribe" | "translate" | "settings"
   ): void;
 }>();
 
@@ -30,6 +31,7 @@ const { t } = useI18n();
 
 const navItems = computed(() => [
   { id: "home" as const, label: t("nav.home"), icon: House, active: true },
+  { id: "editor" as const, label: t("nav.editor"), icon: Clapperboard, active: true },
   { id: "subtitle" as const, label: t("nav.subtitles"), icon: Subtitles, active: true },
   { id: "audio" as const, label: t("nav.audio"), icon: Music, active: true },
   { id: "batch" as const, label: t("nav.batch"), icon: FolderSync, active: true },

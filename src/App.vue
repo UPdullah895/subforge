@@ -19,6 +19,7 @@ import WebFilePicker from "./components/WebFilePicker.vue";
 import ResizeHandles from "./components/ResizeHandles.vue";
 import AppSidebar from "./components/AppSidebar.vue";
 import HomeView from "./views/HomeView.vue";
+import EditorView from "./views/EditorView.vue";
 import SubtitleView from "./views/SubtitleView.vue";
 import AudioView from "./views/AudioView.vue";
 import BatchView from "./views/BatchView.vue";
@@ -137,6 +138,7 @@ onUnmounted(() => {
       <AppSidebar :current="currentView" @navigate="appStore.navigate($event)" />
       <main class="flex-1 min-w-0 overflow-hidden">
         <HomeView v-if="currentView === 'home'" />
+        <EditorView v-else-if="currentView === 'editor'" />
         <SubtitleView v-else-if="currentView === 'subtitle'" />
         <AudioView v-else-if="currentView === 'audio'" />
         <BatchView v-else-if="currentView === 'batch'" />

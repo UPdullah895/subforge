@@ -58,7 +58,7 @@ export interface ToolRegistry {
   ffprobe: ToolInfo;
 }
 
-export type ViewName = "home" | "subtitle" | "audio" | "batch" | "transcribe" | "translate" | "settings";
+export type ViewName = "home" | "editor" | "subtitle" | "audio" | "batch" | "transcribe" | "translate" | "settings";
 
 export const useAppStore = defineStore("app", () => {
   const theme = ref("dark");

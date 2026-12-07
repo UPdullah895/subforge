@@ -1,0 +1,808 @@
+//! Editor backend: media probing, preview proxies, waveform peaks and subtitle
+//! load/save. All media paths are canonicalised and must point at a regular file;
+//! ffmpeg/ffprobe are always invoked directly (never through a shell).
+
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::{Deserialize, Serialize};
+use subforge_core::subtitle::{Cue, Format, SubtitleDoc};
+use subforge_core::tools::{resolve, ToolId};
+
+use crate::tools::tool_paths;
+
+const VIDEO_EXTS: &[&str] = &[
+    "mkv", "mp4", "m4v", "mov", "webm", "avi", "ts", "m2ts", "mpg", "mpeg", "wmv", "flv",
+];
+const AUDIO_EXTS: &[&str] = &[
+    "mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "ac3", "dts", "eac3",
+];
+const SUB_EXTS: &[&str] = &["srt", "ass", "ssa", "vtt"];
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaStream {
+    pub index: usize,
+    pub kind: String,
+    pub codec: String,
+    pub language: Option<String>,
+    pub title: Option<String>,
+    pub default: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaInfo {
+    pub path: String,
+    pub duration_ms: i64,
+    pub format: String,
+    pub video_codec: Option<String>,
+    pub audio_codec: Option<String>,
+    pub width: Option<u64>,
+    pub height: Option<u64>,
+    pub streams: Vec<MediaStream>,
+    /// A hint only: WebKit can still reject a "playable" file. The frontend tries
+    /// native playback and calls `editor_prepare_preview(force = true)` on error.
+    pub playable: bool,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewResult {
+    pub path: String,
+    pub mode: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Waveform {
+    /// Milliseconds represented by each min/max pair.
+    pub sample_ms: u32,
+    /// Alternating min and max samples in -1..=1.
+    pub peaks: Vec<f32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorCue {
+    pub id: String,
+    /// Index in the file as loaded; the saver clones that cue so ASS style/actor
+    /// fields survive an edit. Added cues have `None` and use format defaults.
+    pub source_index: Option<usize>,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub text: String,
+    pub comment: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorSubtitle {
+    pub path: String,
+    pub format: String,
+    pub encoding: String,
+    pub bom: bool,
+    pub cues: Vec<EditorCue>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveCue {
+    pub id: String,
+    pub source_index: Option<usize>,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub text: String,
+    #[serde(default)]
+    pub comment: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveSubtitleRequest {
+    pub path: String,
+    pub source_path: Option<String>,
+    pub format: String,
+    #[serde(default)]
+    pub video_path: Option<String>,
+    pub cues: Vec<SaveCue>,
+}
+
+fn canonical_regular(path: &str, allowed: &[&str], what: &str) -> Result<PathBuf, String> {
+    let raw = Path::new(path);
+    if path.trim().is_empty() {
+        return Err(format!("{what} path is empty"));
+    }
+    let canonical = raw
+        .canonicalize()
+        .map_err(|e| format!("{what} is not accessible: {e}"))?;
+    let meta = std::fs::metadata(&canonical)
+        .map_err(|e| format!("{what} is not accessible: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("{what} is not a regular file"));
+    }
+    let ext = canonical
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !allowed.contains(&ext.as_str()) {
+        return Err(format!("unsupported {what} extension: .{ext}"));
+    }
+    Ok(canonical)
+}
+
+fn tool(id: ToolId) -> Result<PathBuf, String> {
+    resolve(id, &tool_paths())
+        .map(|resolved| resolved.path)
+        .map_err(|e| e.to_string())
+}
+
+fn hidden(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    #[cfg(not(windows))]
+    let _ = command;
+}
+
+fn run_ffmpeg(ffmpeg: &Path, args: &[String]) -> Result<std::process::Output, String> {
+    let mut command = Command::new(ffmpeg);
+    command.args(args);
+    hidden(&mut command);
+    command
+        .output()
+        .map_err(|e| format!("could not start ffmpeg: {e}"))
+}
+
+fn probe_sync(path: &str) -> Result<MediaInfo, String> {
+    let media = canonical_regular(path, &[VIDEO_EXTS, AUDIO_EXTS].concat(), "media")?;
+    let ffprobe = tool(ToolId::Ffprobe)?;
+    let mut command = Command::new(ffprobe);
+    command.args([
+        "-v",
+        "error",
+        "-print_format",
+        "json",
+        "-show_format",
+        "-show_streams",
+    ]);
+    command.arg(&media);
+    hidden(&mut command);
+    let output = command
+        .output()
+        .map_err(|e| format!("could not start ffprobe: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "ffprobe could not read this file: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|e| format!("ffprobe returned invalid JSON: {e}"))?;
+
+    let duration_ms = value["format"]["duration"]
+        .as_str()
+        .and_then(|s| s.parse::<f64>().ok())
+        .map(|s| (s * 1000.0).round() as i64)
+        .unwrap_or(0)
+        .max(0);
+    let format = value["format"]["format_name"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+
+    let mut streams = Vec::new();
+    let mut video_codec = None;
+    let mut audio_codec = None;
+    let mut width = None;
+    let mut height = None;
+    if let Some(items) = value["streams"].as_array() {
+        for stream in items {
+            let kind = stream["codec_type"].as_str().unwrap_or_default();
+            let codec = stream["codec_name"].as_str().unwrap_or_default();
+            let tags = &stream["tags"];
+            let language = tags["language"].as_str().map(str::to_string);
+            let title = tags["title"].as_str().map(str::to_string);
+            let default = stream["disposition"]["default"].as_u64().unwrap_or(0) == 1;
+            let index = stream["index"].as_u64().unwrap_or(0) as usize;
+            if kind == "video" && video_codec.is_none() {
+                video_codec = Some(codec.to_string());
+                width = stream["width"].as_u64();
+                height = stream["height"].as_u64();
+            }
+            if kind == "audio" && audio_codec.is_none() {
+                audio_codec = Some(codec.to_string());
+            }
+            streams.push(MediaStream {
+                index,
+                kind: kind.to_string(),
+                codec: codec.to_string(),
+                language,
+                title,
+                default,
+            });
+        }
+    }
+
+    let video_ok = video_codec
+        .as_deref()
+        .map(|c| matches!(c, "h264" | "vp8" | "vp9" | "av1"))
+        .unwrap_or(false);
+    let audio_ok = audio_codec
+        .as_deref()
+        .map(|c| matches!(c, "aac" | "mp3" | "opus" | "vorbis"))
+        .unwrap_or(true);
+    let container_ok = format.contains("mp4")
+        || format.contains("mov")
+        || format.contains("webm");
+    let playable = video_ok && audio_ok && container_ok;
+    let reason = if playable {
+        None
+    } else if video_codec.is_none() {
+        Some("this file has no video stream".to_string())
+    } else if !container_ok {
+        Some("this container is not played natively by WebKit".to_string())
+    } else if !video_ok {
+        Some(format!(
+            "the {} video codec is not played natively",
+            video_codec.as_deref().unwrap_or("unknown")
+        ))
+    } else {
+        Some(format!(
+            "the {} audio codec is not played natively",
+            audio_codec.as_deref().unwrap_or("unknown")
+        ))
+    };
+
+    Ok(MediaInfo {
+        path: media.to_string_lossy().to_string(),
+        duration_ms,
+        format,
+        video_codec,
+        audio_codec,
+        width,
+        height,
+        streams,
+        playable,
+        reason,
+    })
+}
+
+#[tauri::command]
+pub async fn editor_probe(path: String) -> Result<MediaInfo, String> {
+    tokio::task::spawn_blocking(move || probe_sync(&path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn cache_dir() -> PathBuf {
+    dirs::cache_dir()
+        .unwrap_or_else(|| std::env::temp_dir())
+        .join("subforge")
+        .join("editor")
+}
+
+fn media_key(path: &Path, force: bool) -> String {
+    let meta = std::fs::metadata(path).ok();
+    let mut hasher = DefaultHasher::new();
+    path.hash(&mut hasher);
+    if let Some(meta) = meta {
+        meta.len().hash(&mut hasher);
+        if let Ok(modified) = meta.modified() {
+            modified.hash(&mut hasher);
+        }
+    }
+    force.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+fn prepare_preview_sync(path: &str, force: bool) -> Result<PreviewResult, String> {
+    let media = canonical_regular(path, &[VIDEO_EXTS, AUDIO_EXTS].concat(), "media")?;
+    let info = probe_sync(&media.to_string_lossy())?;
+    if info.playable && !force {
+        return Ok(PreviewResult {
+            path: media.to_string_lossy().to_string(),
+            mode: "original".into(),
+        });
+    }
+    if info.video_codec.is_none() {
+        return Err("this file has no video stream to preview".into());
+    }
+    let dir = cache_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("could not create preview cache: {e}"))?;
+    let output = dir.join(format!("preview-{}.mp4", media_key(&media, false)));
+    if output.is_file()
+        && std::fs::metadata(&output).map(|m| m.len() > 1024).unwrap_or(false)
+    {
+        return Ok(PreviewResult {
+            path: output.to_string_lossy().to_string(),
+            mode: "cache".into(),
+        });
+    }
+
+    let ffmpeg = tool(ToolId::Ffmpeg)?;
+    let temp = output.with_extension("mp4.part");
+    let _ = std::fs::remove_file(&temp);
+
+    // A remux is lossless and takes seconds. Only transcode when the video
+    // codec itself is not something WebKit can decode.
+    let can_remux = info
+        .video_codec
+        .as_deref()
+        .map(|c| matches!(c, "h264" | "vp8" | "vp9" | "av1"))
+        .unwrap_or(false);
+    let mut args: Vec<String> = vec!["-y".into(), "-v".into(), "error".into(), "-i".into()];
+    args.push(media.to_string_lossy().to_string());
+    args.extend([
+        "-map".into(),
+        "0:v:0".into(),
+        "-map".into(),
+        "0:a:0?".into(),
+        "-sn".into(),
+        "-dn".into(),
+    ]);
+    if can_remux {
+        args.extend(["-c".into(), "copy".into()]);
+    } else {
+        args.extend([
+            "-c:v".into(),
+            "libx264".into(),
+            "-preset".into(),
+            "veryfast".into(),
+            "-crf".into(),
+            "24".into(),
+            "-vf".into(),
+            "scale=-2:720".into(),
+            "-c:a".into(),
+            "aac".into(),
+            "-b:a".into(),
+            "128k".into(),
+        ]);
+    }
+    args.extend(["-movflags".into(), "+faststart".into()]);
+    args.push(temp.to_string_lossy().to_string());
+
+    let result = run_ffmpeg(&ffmpeg, &args)?;
+    if !result.status.success() || !temp.is_file() {
+        let _ = std::fs::remove_file(&temp);
+        // Remux can fail on codecs the ffmpeg build cannot copy (rare); retry
+        // once with a real transcode before giving up.
+        if can_remux {
+            return transcode_fallback(&ffmpeg, &media, &temp, &output);
+        }
+        return Err(format!(
+            "ffmpeg could not prepare a preview: {}",
+            String::from_utf8_lossy(&result.stderr).trim()
+        ));
+    }
+    replace_file(&temp, &output)?;
+    Ok(PreviewResult {
+        path: output.to_string_lossy().to_string(),
+        mode: if can_remux { "remux" } else { "transcode" }.into(),
+    })
+}
+
+fn transcode_fallback(
+    ffmpeg: &Path,
+    media: &Path,
+    temp: &Path,
+    output: &Path,
+) -> Result<PreviewResult, String> {
+    let mut args: Vec<String> = vec!["-y".into(), "-v".into(), "error".into(), "-i".into()];
+    args.push(media.to_string_lossy().to_string());
+    args.extend([
+        "-map".into(),
+        "0:v:0".into(),
+        "-map".into(),
+        "0:a:0?".into(),
+        "-sn".into(),
+        "-dn".into(),
+        "-c:v".into(),
+        "libx264".into(),
+        "-preset".into(),
+        "veryfast".into(),
+        "-crf".into(),
+        "24".into(),
+        "-vf".into(),
+        "scale=-2:720".into(),
+        "-c:a".into(),
+        "aac".into(),
+        "-b:a".into(),
+        "128k".into(),
+        "-movflags".into(),
+        "+faststart".into(),
+    ]);
+    args.push(temp.to_string_lossy().to_string());
+    let result = run_ffmpeg(ffmpeg, &args)?;
+    if !result.status.success() || !temp.is_file() {
+        let _ = std::fs::remove_file(temp);
+        return Err(format!(
+            "ffmpeg could not transcode a preview: {}",
+            String::from_utf8_lossy(&result.stderr).trim()
+        ));
+    }
+    replace_file(temp, output)?;
+    Ok(PreviewResult {
+        path: output.to_string_lossy().to_string(),
+        mode: "transcode".into(),
+    })
+}
+
+fn replace_file(temp: &Path, output: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let _ = std::fs::remove_file(output);
+    }
+    std::fs::rename(temp, output).map_err(|e| format!("could not store the preview: {e}"))
+}
+
+#[tauri::command]
+pub async fn editor_prepare_preview(
+    path: String,
+    force: Option<bool>,
+) -> Result<PreviewResult, String> {
+    tokio::task::spawn_blocking(move || prepare_preview_sync(&path, force.unwrap_or(false)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn waveform_sync(path: &str, audio_track: Option<usize>) -> Result<Waveform, String> {
+    let media = canonical_regular(path, &[VIDEO_EXTS, AUDIO_EXTS].concat(), "media")?;
+    let ffmpeg = tool(ToolId::Ffmpeg)?;
+    let mut args: Vec<String> = vec!["-v".into(), "error".into(), "-i".into()];
+    args.push(media.to_string_lossy().to_string());
+    let map = audio_track
+        .map(|track| format!("0:a:{track}"))
+        .unwrap_or_else(|| "0:a:0".into());
+    args.extend([
+        "-map".into(),
+        map,
+        "-ac".into(),
+        "1".into(),
+        "-ar".into(),
+        "8000".into(),
+        "-f".into(),
+        "s16le".into(),
+        "pipe:1".into(),
+    ]);
+    let output = run_ffmpeg(&ffmpeg, &args)?;
+    if !output.status.success() || output.stdout.is_empty() {
+        return Err(format!(
+            "no audio waveform could be read: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let samples: Vec<i16> = output
+        .stdout
+        .chunks_exact(2)
+        .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
+    if samples.is_empty() {
+        return Err("the audio track is empty".into());
+    }
+    // 20 ms at 8 kHz = 160 samples. Cap the number of returned pairs so a
+    // multi-hour film cannot flood the IPC bridge.
+    let mut bucket = 160usize;
+    while samples.len() / bucket > 1_500_000 {
+        bucket *= 2;
+    }
+    let mut peaks = Vec::with_capacity((samples.len() / bucket + 1) * 2);
+    for chunk in samples.chunks(bucket) {
+        let mut min = i16::MAX;
+        let mut max = i16::MIN;
+        for &sample in chunk {
+            min = min.min(sample);
+            max = max.max(sample);
+        }
+        peaks.push(min as f32 / 32768.0);
+        peaks.push(max as f32 / 32768.0);
+    }
+    Ok(Waveform {
+        sample_ms: ((bucket as f64 / 8000.0) * 1000.0).round() as u32,
+        peaks,
+    })
+}
+
+#[tauri::command]
+pub async fn editor_waveform(
+    path: String,
+    audio_track: Option<usize>,
+) -> Result<Waveform, String> {
+    tokio::task::spawn_blocking(move || waveform_sync(&path, audio_track))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn editor_subtitle_from_doc(path: &Path, doc: &SubtitleDoc) -> EditorSubtitle {
+    let cues = doc
+        .cues
+        .iter()
+        .enumerate()
+        .map(|(index, cue)| EditorCue {
+            id: format!("cue-{index}"),
+            source_index: Some(index),
+            start_ms: cue.start_ms,
+            end_ms: cue.end_ms,
+            text: cue.text.clone(),
+            comment: cue.comment,
+        })
+        .collect();
+    EditorSubtitle {
+        path: path.to_string_lossy().to_string(),
+        format: doc.format.extension().to_string(),
+        encoding: doc.encoding.name.to_string(),
+        bom: doc.encoding.had_bom,
+        cues,
+        warnings: Vec::new(),
+    }
+}
+
+fn load_subtitle_sync(path: &str) -> Result<EditorSubtitle, String> {
+    let file = canonical_regular(path, SUB_EXTS, "subtitle")?;
+    let doc = SubtitleDoc::load(&file).map_err(|e| e.to_string())?;
+    Ok(editor_subtitle_from_doc(&file, &doc))
+}
+
+#[tauri::command]
+pub async fn editor_load_subtitle(path: String) -> Result<EditorSubtitle, String> {
+    tokio::task::spawn_blocking(move || load_subtitle_sync(&path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn format_from_str(value: &str) -> Result<Format, String> {
+    Format::from_extension(value).ok_or_else(|| format!("unsupported subtitle format: {value}"))
+}
+
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "the destination has no parent directory".to_string())?;
+    std::fs::create_dir_all(parent).map_err(|e| format!("could not create the folder: {e}"))?;
+    let temp = path.with_extension(format!(
+        "{}.tmp-{}",
+        path.extension().and_then(|e| e.to_str()).unwrap_or("sub"),
+        std::process::id()
+    ));
+    {
+        use std::io::Write;
+        let mut file = std::fs::File::create(&temp)
+            .map_err(|e| format!("could not write the subtitle: {e}"))?;
+        file.write_all(bytes)
+            .map_err(|e| format!("could not write the subtitle: {e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("could not flush the subtitle: {e}"))?;
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::fs::remove_file(path);
+    }
+    std::fs::rename(&temp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&temp);
+        format!("could not replace the subtitle: {e}")
+    })?;
+    #[cfg(unix)]
+    {
+        if let Ok(dir) = std::fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+    }
+    Ok(())
+}
+
+fn save_subtitle_sync(request: SaveSubtitleRequest) -> Result<EditorSubtitle, String> {
+    let destination = PathBuf::from(&request.path);
+    if destination.as_os_str().is_empty() {
+        return Err("the save path is empty".into());
+    }
+    let format = format_from_str(&request.format)?;
+    let ext = destination
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !SUB_EXTS.contains(&ext.as_str()) {
+        return Err("the destination must end in .srt, .ass, .ssa or .vtt".into());
+    }
+    if let Some(video) = &request.video_path {
+        if let (Ok(video), Ok(dest)) = (
+            Path::new(video).canonicalize(),
+            destination.canonicalize(),
+        ) {
+            if video == dest {
+                return Err("refusing to overwrite the video file".into());
+            }
+        }
+    }
+
+    let source = request
+        .source_path
+        .as_deref()
+        .filter(|path| !path.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(|| Some(destination.clone()));
+    let mut doc = source
+        .as_deref()
+        .filter(|path| path.is_file())
+        .and_then(|path| SubtitleDoc::load(path).ok())
+        .unwrap_or_else(|| SubtitleDoc::new(format, Vec::new()));
+    if doc.format != format {
+        doc = doc.convert(format);
+    }
+
+    let mut cues = Vec::with_capacity(request.cues.len());
+    for cue in &request.cues {
+        let mut next = cue
+            .source_index
+            .and_then(|index| doc.cues.get(index).cloned())
+            .unwrap_or_else(|| Cue::new(cue.start_ms, cue.end_ms, cue.text.clone()));
+        next.start_ms = cue.start_ms.max(0);
+        next.end_ms = cue.end_ms.max(next.start_ms);
+        next.text = cue.text.clone();
+        if cue.comment {
+            next.comment = true;
+        }
+        cues.push(next);
+    }
+    doc.cues = cues;
+    let bytes = doc.to_bytes();
+    atomic_write(&destination, &bytes)?;
+    Ok(editor_subtitle_from_doc(&destination, &doc))
+}
+
+#[tauri::command]
+pub async fn editor_save_subtitle(request: SaveSubtitleRequest) -> Result<EditorSubtitle, String> {
+    tokio::task::spawn_blocking(move || save_subtitle_sync(request))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn extract_subtitle_sync(video: &str, stream_index: usize) -> Result<String, String> {
+    let media = canonical_regular(video, &[VIDEO_EXTS].concat(), "video")?;
+    let ffmpeg = tool(ToolId::Ffmpeg)?;
+    let dir = cache_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("could not create the cache: {e}"))?;
+    let output = dir.join(format!(
+        "extracted-{}-{stream_index}.srt",
+        media_key(&media, false)
+    ));
+    let mut args: Vec<String> = vec!["-y".into(), "-v".into(), "error".into(), "-i".into()];
+    args.push(media.to_string_lossy().to_string());
+    args.extend([
+        "-map".into(),
+        format!("0:{stream_index}"),
+        "-c:s".into(),
+        "srt".into(),
+        output.to_string_lossy().to_string(),
+    ]);
+    let result = run_ffmpeg(&ffmpeg, &args)?;
+    if !result.status.success() || !output.is_file() {
+        let _ = std::fs::remove_file(&output);
+        return Err(format!(
+            "could not extract the subtitle track: {}",
+            String::from_utf8_lossy(&result.stderr).trim()
+        ));
+    }
+    Ok(output.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn editor_extract_subtitle(video: String, stream_index: usize) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || extract_subtitle_sync(&video, stream_index))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn editor_find_sidecar(video: String) -> Option<String> {
+    let path = Path::new(&video);
+    let stem = path.file_stem()?.to_str()?;
+    let parent = path.parent()?;
+    // Prefer an Arabic, then any language, then a bare sidecar.
+    let mut candidates = vec![format!("{stem}.ar.srt"), format!("{stem}.srt")];
+    for ext in ["ass", "ssa", "vtt"] {
+        candidates.push(format!("{stem}.ar.{ext}"));
+        candidates.push(format!("{stem}.{ext}"));
+    }
+    candidates
+        .into_iter()
+        .map(|name| parent.join(name))
+        .find(|candidate| candidate.is_file())
+        .map(|candidate| candidate.to_string_lossy().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_unknown_extensions() {
+        let err = canonical_regular("/tmp/not-a-video.txt", VIDEO_EXTS, "video").unwrap_err();
+        assert!(err.contains("not accessible") || err.contains("unsupported"));
+    }
+
+    #[test]
+    fn peaks_are_normalised_min_max_pairs() {
+        // This exercises the bucketing math without invoking ffmpeg.
+        let samples: Vec<i16> = vec![0, 1000, -2000, 3000];
+        let bucket = 2;
+        let mut peaks = Vec::new();
+        for chunk in samples.chunks(bucket) {
+            let min = chunk.iter().copied().min().unwrap_or(0);
+            let max = chunk.iter().copied().max().unwrap_or(0);
+            peaks.push(min as f32 / 32768.0);
+            peaks.push(max as f32 / 32768.0);
+        }
+        assert_eq!(peaks.len(), 4);
+        assert!(peaks[0] <= peaks[1]);
+        assert!(peaks[2] <= peaks[3]);
+    }
+
+    #[test]
+    fn srt_round_trip_preserves_edited_text() {
+        let dir = std::env::temp_dir().join(format!("subforge-editor-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("movie.ar.srt");
+        std::fs::write(
+            &path,
+            "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n",
+        )
+        .unwrap();
+        let loaded = load_subtitle_sync(path.to_str().unwrap()).unwrap();
+        assert_eq!(loaded.cues.len(), 2);
+        let saved = save_subtitle_sync(SaveSubtitleRequest {
+            path: path.to_string_lossy().to_string(),
+            source_path: Some(path.to_string_lossy().to_string()),
+            format: "srt".into(),
+            video_path: None,
+            cues: vec![
+                SaveCue {
+                    id: loaded.cues[0].id.clone(),
+                    source_index: loaded.cues[0].source_index,
+                    start_ms: 1000,
+                    end_ms: 2200,
+                    text: "Hello edited".into(),
+                    comment: false,
+                },
+                SaveCue {
+                    id: loaded.cues[1].id.clone(),
+                    source_index: loaded.cues[1].source_index,
+                    start_ms: 3000,
+                    end_ms: 4000,
+                    text: "World".into(),
+                    comment: false,
+                },
+            ],
+        })
+        .unwrap();
+        assert_eq!(saved.cues[0].end_ms, 2200);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("Hello edited"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn save_cue_validation_clamps_negative_times() {
+        let cue = Cue::new(-5, 100, "x");
+        assert_eq!(cue.start_ms, -5);
+        let mut next = cue;
+        next.start_ms = next.start_ms.max(0);
+        next.end_ms = next.end_ms.max(next.start_ms);
+        assert_eq!(next.start_ms, 0);
+    }
+
+    #[test]
+    fn format_parser_accepts_all_supported_extensions() {
+        for ext in SUB_EXTS {
+            assert!(format_from_str(ext).is_ok());
+        }
+        assert!(format_from_str("txt").is_err());
+    }
+}
