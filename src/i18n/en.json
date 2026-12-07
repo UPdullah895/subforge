@@ -719,9 +719,10 @@
     "legacyHint": "Translate and Transcribe still open the original pages until the editor's dedicated panels are ready.",
     "legacyPage": "Opening the existing page for now; the editor panel is the next phase.",
     "preparingPreview": "Preparing a playable preview (the original file is untouched)…",
-    "videoUnsupported": "This video could not be played natively and the preview could not be prepared.",
+    "videoUnsupported": "This video could not be played natively and the preview could not be prepared. On Linux, install gst-plugins-good and gst-libav, or use an external player.",
     "extractFailed": "Could not extract the subtitle track",
     "extracted": "Subtitle track extracted",
-    "unsaved": "unsaved"
+    "unsaved": "unsaved",
+    "openExternalPlayer": "Open in external player"
   }
 }

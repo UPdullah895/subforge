@@ -25,6 +25,7 @@ import { open, save as saveDialog } from "../utils/dialog";
 import { useAppStore } from "../stores/appStore";
 import { useEditorStore, type EditorCue, type EditorStream } from "../stores/editorStore";
 import { useToastStore } from "../stores/toastStore";
+import { openPath } from "../utils/openExternal";
 import WaveformTimeline from "../components/editor/WaveformTimeline.vue";
 
 const { t } = useI18n();
@@ -225,6 +226,15 @@ function setFromPlayhead(edge: "start" | "end"): void {
 
 function fitZoom(): void {
   editor.fitZoom();
+}
+
+async function openInPlayer(): Promise<void> {
+  if (!editor.videoPath) return;
+  try {
+    await openPath(editor.videoPath);
+  } catch (e) {
+    toast.error(t("editor.videoUnsupported"), e instanceof Error ? e.message : String(e));
+  }
 }
 
 function onVideoError(): void {
@@ -459,9 +469,12 @@ onBeforeUnmount(() => {
               >
                 {{ activeText }}
               </div>
-              <p v-if="videoError" class="absolute inset-x-0 bottom-0 bg-black/80 px-3 py-2 text-xs text-warning">
-                {{ videoError }}
-              </p>
+              <div v-if="videoError" class="absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-2 bg-black/80 px-3 py-2 text-xs text-warning">
+                <span class="min-w-0 flex-1">{{ videoError }}</span>
+                <button class="rounded border border-warning/50 px-2 py-1 text-warning hover:bg-warning/10" @click="openInPlayer">
+                  {{ t("editor.openExternalPlayer") }}
+                </button>
+              </div>
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">

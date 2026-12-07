@@ -9,3 +9,10 @@ export async function openExternal(url: string): Promise<void> {
     window.open(url, "_blank", "noopener");
   }
 }
+
+/** Opens a local file with the operating system's default application. */
+export async function openPath(path: string): Promise<void> {
+  if (!isTauri()) return;
+  const { openPath: open } = await import("@tauri-apps/plugin-opener");
+  await open(path);
+}
