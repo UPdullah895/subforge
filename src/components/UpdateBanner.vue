@@ -7,9 +7,10 @@ import { useUpdateStore } from "../stores/updateStore";
 const { t } = useI18n();
 const update = useUpdateStore();
 
-// Fire and forget: a failed or slow check must never delay the window.
+// Fire and forget: a failed or slow check must never delay the window. Force it
+// once per launch: the daily throttle is for re-checks, not for startup.
 onMounted(() => {
-  void update.check();
+  void update.check(true);
 });
 </script>
 

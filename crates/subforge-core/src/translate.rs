@@ -2383,7 +2383,9 @@ mod opencode_zen_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
+// The stubs are POSIX shell scripts; Windows cannot exec them. The Windows CLI
+// path is exercised by the installed-build E2E, not by these shell fixtures.
 mod opencode_cli_tests {
     use super::{translate_opencode_cli, TranslateError};
     use crate::lines::SubtitleLine;

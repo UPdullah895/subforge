@@ -107,7 +107,9 @@ const missingTools = computed(() =>
 
 onMounted(async () => {
   await stats.load();
-  if (update.checkedAt === null) void update.check();
+  // UpdateBanner also checks on mount; whoever gets there first performs the
+  // forced startup check and the other call returns immediately.
+  if (update.checkedAt === null) void update.check(true);
   try {
     unlisten = await apiListen("job-completed", () => {
       void stats.load();
