@@ -59,6 +59,7 @@ export function isFatalEngineError(message: string): boolean {
     message.startsWith("opencode_auth:") ||
     message.startsWith("opencode_model_required:") ||
     message.startsWith("opencode_rate_limited:") ||
+    message.startsWith("opencode_cli_failed:") ||
     message.startsWith("gemini_auth:") ||
     message.startsWith("gemini_model_required:") ||
     message.startsWith("gemini_rate_limited:")
@@ -92,6 +93,10 @@ export function mapJobErrorMessage(message?: string): string | undefined {
   }
   if (message?.startsWith("opencode_empty:")) {
     return i18n.global.t("translate.errorOpencodeEmpty");
+  }
+  if (message?.startsWith("opencode_cli_failed:")) {
+    const detail = message.substring("opencode_cli_failed:".length).trim();
+    return i18n.global.t("translate.errorOpencodeCliFailed", { detail });
   }
   if (message?.startsWith("gemini_auth:")) {
     return i18n.global.t("translate.errorGeminiAuth");

@@ -360,6 +360,7 @@
     "errorOpencodeRateLimited": "OpenCode refused the request (429). Free models are not served to third-party API clients — run them through the installed OpenCode CLI, pick a paid Zen model, or wait if this is a temporary rate limit.",
     "errorOpencodeModelRequired": "Choose an OpenCode Zen model before translating.",
     "errorOpencodeEmpty": "The OpenCode Zen model returned an empty answer. Try another model.",
+    "errorOpencodeCliFailed": "The OpenCode CLI failed to run. On Windows, open a terminal and check that `opencode` is installed and signed in (`opencode auth login`), then retry. Details: {detail}",
     "errorGeminiAuth": "Gemini rejected the API key. Create a new key at aistudio.google.com/apikey.",
     "errorGeminiRateLimited": "Gemini's free tier is rate-limited right now. Wait a minute or pick another free model.",
     "errorGeminiModelRequired": "Choose a Gemini model before translating.",

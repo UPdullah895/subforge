@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.4.4] - 2026-12-07
+
+### Fixed
+- **Windows: OpenCode CLI translations failed with `exit code 1: no error output`.** The multi-line JSON prompt was passed as a command-line argument to the `opencode.cmd` shim, which `cmd.exe` truncates at the first newline and mangles around quotes/percent signs; the CLI then exited 1 without printing to stderr. The prompt now goes over **stdin**, which is byte-exact on every platform and avoids the Windows command-line limit.
+- CLI failures now include **stdout**, where OpenCode prints its errors as JSON events; when both streams are empty the message tells the user to run `opencode auth login`, and a new `opencode_cli_failed` job error is localized in Arabic/English.
+- The CLI search now covers npm, pnpm, bun and the official installer under `USERPROFILE`, `APPDATA` and `LOCALAPPDATA`, so a GUI process that does not inherit the shell PATH still finds `opencode`.
+- A transient `ETXTBSY`/Windows sharing violation while a package manager replaces the CLI is retried instead of failing the batch.
+
 ## [0.4.3] - 2026-12-06
 
 ### Fixed

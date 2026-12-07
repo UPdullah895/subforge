@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 use thiserror::Error;
+use tokio::io::AsyncWriteExt;
 
 #[derive(Debug, Error)]
 pub enum TranslateError {
@@ -822,8 +823,10 @@ pub fn find_opencode_cli() -> Option<PathBuf> {
         }
     }
 
-    let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    let candidates = [
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)?;
+    let mut candidates = vec![
         home.join(".local/bin/opencode"),
         home.join(".local/share/mise/shims/opencode"),
         home.join(".bun/bin/opencode"),
@@ -832,6 +835,20 @@ pub fn find_opencode_cli() -> Option<PathBuf> {
         PathBuf::from("/usr/local/bin/opencode"),
         PathBuf::from("/opt/homebrew/bin/opencode"),
     ];
+    #[cfg(windows)]
+    {
+        // npm/pnpm/bun installs and the official installer do not always put
+        // opencode on the PATH of a GUI process.
+        candidates.push(home.join(".opencode/bin/opencode.exe"));
+        candidates.push(home.join(".bun/bin/opencode.exe"));
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            candidates.push(PathBuf::from(appdata).join("npm/opencode.cmd"));
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            candidates.push(Path::new(&local).join("pnpm/opencode.cmd"));
+            candidates.push(Path::new(&local).join("Programs/opencode/opencode.exe"));
+        }
+    }
     candidates.into_iter().find(|path| is_executable_file(path))
 }
 
@@ -853,6 +870,57 @@ pub async fn detect_opencode_cli() -> Option<OpencodeCli> {
         path: path.to_string_lossy().into_owned(),
         version,
     })
+}
+
+/// The most useful line an OpenCode CLI failure printed. OpenCode reports most
+/// errors as JSON events on **stdout**, not stderr, so a stderr-only diagnostic
+/// says "no error output" precisely when the reason is available. Prefer a
+/// structured `error` event, then the last non-empty line of either stream.
+fn opencode_cli_detail(stdout: &str, stderr: &str) -> Option<String> {
+    for line in stdout.lines().rev() {
+        let line = line.trim();
+        if !line.starts_with('{') {
+            continue;
+        }
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        if event.get("type").and_then(|kind| kind.as_str()) != Some("error") {
+            continue;
+        }
+        let message = event["error"]["data"]["message"]
+            .as_str()
+            .or_else(|| event["error"]["message"].as_str())
+            .or_else(|| event["error"]["data"]["name"].as_str());
+        if let Some(message) = message.filter(|message| !message.trim().is_empty()) {
+            return Some(cli_detail_line(message));
+        }
+    }
+    let candidate = stderr
+        .lines()
+        .chain(stdout.lines())
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .last()?;
+    Some(cli_detail_line(candidate))
+}
+
+/// One bounded line for the job list, never a wall of JSON.
+fn cli_detail_line(text: &str) -> String {
+    let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    const MAX: usize = 300;
+    if one_line.chars().count() <= MAX {
+        one_line
+    } else {
+        let cut: String = one_line.chars().take(MAX).collect();
+        format!("{cut}…")
+    }
+}
+
+/// The executable is being replaced while we try to run it. Linux ETXTBSY (26),
+/// Windows ERROR_SHARING_VIOLATION (32). Both are transient.
+fn cli_busy(err: &std::io::Error) -> bool {
+    matches!(err.raw_os_error(), Some(26) | Some(32))
 }
 
 /// Translate one batch through `opencode run`. The CLI is the OpenCode client,
@@ -884,57 +952,109 @@ pub async fn translate_opencode_cli(
         format!("opencode/{model}")
     };
 
-    let mut command = tokio::process::Command::new(cli);
-    command
-        .arg("run")
-        .arg("--format")
-        .arg("json")
-        .arg("--archived")
-        .arg("--model")
-        .arg(&model_id)
-        .arg(&prompt)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .current_dir(std::env::temp_dir())
-        .kill_on_drop(true);
+    let build_command = || {
+        let mut command = tokio::process::Command::new(cli);
+        command
+            .arg("run")
+            .arg("--format")
+            .arg("json")
+            .arg("--archived")
+            .arg("--model")
+            .arg(&model_id)
+            // The prompt goes through stdin, never argv. On Windows the CLI is
+            // a .cmd shim parsed by cmd.exe: a 40-cue JSON prompt in argv can
+            // exceed the command-line limit or have its quotes/percent signs
+            // mangled, and the CLI then exits 1 without printing anything.
+            // stdin is byte-exact on every platform.
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .current_dir(std::env::temp_dir())
+            .kill_on_drop(true);
 
-    // On Windows the CLI is a .cmd shim, so each batch spawns cmd.exe and opens
-    // a console window. CREATE_NO_WINDOW keeps dozens of black windows from
-    // flashing while a subtitle translates.
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.as_std_mut().creation_flags(CREATE_NO_WINDOW);
-    }
+        // On Windows the CLI is a .cmd shim, so each batch spawns cmd.exe and
+        // opens a console window. CREATE_NO_WINDOW keeps dozens of black
+        // windows from flashing while a subtitle translates.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.as_std_mut().creation_flags(CREATE_NO_WINDOW);
+        }
+        command
+    };
 
-    let output = tokio::time::timeout(Duration::from_secs(300), command.output())
-        .await
-        .map_err(|_| {
-            TranslateError::Fatal(
-                "opencode_cli_timeout: the OpenCode CLI did not answer within 5 minutes"
-                    .to_string(),
-            )
-        })??;
+    // A package manager may be replacing the CLI exactly when we exec it;
+    // ETXTBSY (Linux) / sharing violation (Windows) is transient, not a reason
+    // to fail a subtitle batch. Retry briefly before reporting.
+    let mut attempt = 0u32;
+    let mut child = loop {
+        match build_command().spawn() {
+            Ok(child) => break child,
+            Err(err) if cli_busy(&err) && attempt < 5 => {
+                attempt += 1;
+                tokio::time::sleep(Duration::from_millis(40 * u64::from(attempt))).await;
+            }
+            Err(err) => {
+                return Err(TranslateError::Fatal(format!(
+                    "opencode_cli_failed: could not start the OpenCode CLI at {} ({err})",
+                    cli.display()
+                )))
+            }
+        }
+    };
 
+    let mut stdin = child.stdin.take();
+    let write_prompt = async move {
+        if let Some(mut pipe) = stdin {
+            // The CLI may reject a flag or be signed out and exit before reading
+            // stdin. EPIPE here is a symptom; the real message is in its output.
+            let _ = pipe.write_all(prompt.as_bytes()).await;
+            let _ = pipe.shutdown().await;
+        }
+    };
+
+    let output = tokio::time::timeout(Duration::from_secs(300), async move {
+        let (_, output) = tokio::join!(write_prompt, child.wait_with_output());
+        output
+    })
+    .await
+    .map_err(|_| {
+        TranslateError::Fatal(
+            "opencode_cli_timeout: the OpenCode CLI did not answer within 5 minutes".to_string(),
+        )
+    })??;
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     if !output.status.success() {
-        let detail = stderr
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-            .last()
-            .unwrap_or("no error output")
-            .trim();
-        let lower = detail.to_lowercase();
-        if lower.contains("auth") || lower.contains("login") || lower.contains("credential") {
+        let detail = opencode_cli_detail(&stdout, &stderr);
+        let code = output
+            .status
+            .code()
+            .map(|code| code.to_string())
+            .unwrap_or_else(|| "terminated".to_string());
+        if detail
+            .as_deref()
+            .is_some_and(|text| {
+                let lower = text.to_lowercase();
+                lower.contains("auth")
+                    || lower.contains("login")
+                    || lower.contains("credential")
+                    || lower.contains("signed in")
+            })
+        {
             return Err(TranslateError::Fatal(format!(
-                "opencode_auth: the OpenCode CLI is not signed in ({detail})"
+                "opencode_auth: the OpenCode CLI is not signed in ({})",
+                detail.unwrap_or_default()
             )));
         }
-        return Err(TranslateError::Api(format!(
-            "OpenCode CLI failed ({}): {detail}",
-            output.status
+        let detail = detail.unwrap_or_else(|| {
+            "the CLI printed nothing; run `opencode auth login` and test `opencode run` in a terminal"
+                .to_string()
+        });
+        return Err(TranslateError::Fatal(format!(
+            "opencode_cli_failed: OpenCode CLI exited with code {code} — {detail}"
         )));
     }
 
@@ -970,13 +1090,7 @@ pub async fn translate_opencode_cli(
 
     if text.trim().is_empty() {
         let detail = reported_error.unwrap_or_else(|| {
-            stderr
-                .lines()
-                .filter(|line| !line.trim().is_empty())
-                .last()
-                .unwrap_or("no output")
-                .trim()
-                .to_string()
+            opencode_cli_detail(&stdout, &stderr).unwrap_or_else(|| "no output".to_string())
         });
         return Err(TranslateError::Api(format!(
             "OpenCode CLI returned no text (model '{model_id}'): {detail}"
@@ -2015,12 +2129,19 @@ mod opencode_cli_tests {
     }
 
     fn stub(name: &str, body: &str) -> std::path::PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!(
-            "subforge-opencode-{name}-{}.sh",
-            std::process::id()
+            "subforge-opencode-{name}-{}-{}.sh",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
         ));
         let mut file = std::fs::File::create(&path).unwrap();
         writeln!(file, "#!/bin/sh\n{body}").unwrap();
+        file.sync_all().unwrap();
+        // Close the write handle before exec: Linux returns ETXTBSY when a
+        // script is executed while this process still holds it open for write.
+        drop(file);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -2071,6 +2192,62 @@ mod opencode_cli_tests {
             .unwrap();
         assert_eq!(out.len(), 2);
         assert!(out.iter().any(|line| !line.trim().is_empty()));
+    }
+
+    #[tokio::test]
+    async fn sends_the_prompt_through_stdin_not_the_command_line() {
+        let marker = std::env::temp_dir().join(format!(
+            "subforge-oc-stdin-{}.txt",
+            std::process::id()
+        ));
+        let body = format!(
+            "cat > '{}'\n\
+             case \"$*\" in *Translate*) echo 'prompt leaked into argv' >&2; exit 2;; esac\n\
+             echo '{{\"type\":\"text\",\"part\":{{\"text\":\"[\\\"ok\\\"]\"}}}}'",
+            marker.display()
+        );
+        let script = stub("stdin", &body);
+        let out =
+            translate_opencode_cli(&script, "free-model", &lines(1), "en", "ar")
+                .await
+                .unwrap();
+        assert_eq!(out, vec!["ok"]);
+        let sent = std::fs::read_to_string(&marker).unwrap();
+        assert!(sent.contains("Translate"), "prompt not on stdin: {sent:?}");
+        assert!(sent.contains("line 0"), "cue text missing from stdin");
+        let _ = std::fs::remove_file(script);
+        let _ = std::fs::remove_file(marker);
+    }
+
+    #[tokio::test]
+    async fn reports_an_error_event_printed_on_stdout() {
+        let script = stub(
+            "stdout-error",
+            "echo '{\"type\":\"error\",\"error\":{\"data\":{\"message\":\"model quota exceeded\"}}}'\n\
+             exit 1",
+        );
+        let err = translate_opencode_cli(&script, "free-model", &lines(1), "en", "ar")
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("opencode_cli_failed:"),
+            "{err}"
+        );
+        assert!(err.to_string().contains("model quota exceeded"), "{err}");
+        let _ = std::fs::remove_file(script);
+    }
+
+    #[tokio::test]
+    async fn a_silent_exit_has_an_actionable_hint() {
+        let script = stub("silent", "exit 1");
+        let err = translate_opencode_cli(&script, "free-model", &lines(1), "en", "ar")
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("opencode auth login"),
+            "silent failure should tell the user what to check: {err}"
+        );
+        let _ = std::fs::remove_file(script);
     }
 
     #[tokio::test]

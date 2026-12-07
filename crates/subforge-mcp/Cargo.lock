@@ -1328,7 +1328,7 @@ dependencies = [
 
 [[package]]
 name = "subforge-mcp"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "axum",
  "serde",
@@ -1352,7 +1352,7 @@ dependencies = [
 
 [[package]]
 name = "subforge-pipeline"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "serde",
  "serde_json",
