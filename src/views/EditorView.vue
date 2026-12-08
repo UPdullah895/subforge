@@ -50,16 +50,23 @@ const offsetMs = ref(0);
 const showOverlay = ref(true);
 const audioTrack = ref<number | null>(null);
 const selectedSubtitle = ref("none");
+const subtitleLanguage = ref<string | null>(null);
 const subtitleLoading = ref(false);
+const selectedRows = ref<Set<string>>(new Set());
+const selectionAnchor = ref<string | null>(null);
+const rowMenu = ref<{ x: number; y: number } | null>(null);
 const volume = ref(1);
 const muted = ref(false);
 const playbackRate = ref(1);
+const videoScale = ref(100);
+const theater = ref(false);
 const openMenu = ref<"subtitles" | "audio" | "view" | null>(null);
 const modal = ref<"translate" | "transcribe" | "clean" | "sync" | null>(null);
 const rightWidth = ref(38);
 const tableHeight = ref(300);
 const workspace = ref<HTMLElement | null>(null);
 const panels = reactive({
+  video: true,
   waveform: true,
   sync: true,
   media: true,
@@ -106,14 +113,54 @@ interface SyncCheckResponse {
   model: string | null;
 }
 
-const mediaTitle = computed(() => {
-  if (!editor.videoPath) return "";
-  return editor.videoPath.split(/[\\/]/).pop() ?? editor.videoPath;
-});
+function languageFromPath(path: string | null | undefined): string | null {
+  if (!path) return null;
+  const extracted = path.match(/extracted-.*-(\d+)\.(?:srt|ass|ssa|vtt)$/i);
+  if (extracted) {
+    const stream = editor.media.streams.find((entry) => entry.index === Number(extracted[1]));
+    if (stream?.language) return stream.language;
+  }
+  const match = path.toLowerCase().match(/\.(ar|ara|en|eng|fa|per|fr|fre|de|ger|es|spa|it|ita|pt|por|tr|tur|ru|rus|ja|jpn|ko|kor|zh|chi|hi|hin|ur|urd)\./);
+  return match ? match[1] : null;
+}
 
-const subtitleName = computed(() => {
-  if (!editor.subtitlePath) return t("editor.noSubtitle");
-  return editor.subtitlePath.split(/[\\/]/).pop() ?? editor.subtitlePath;
+function languageLabel(code: string | null | undefined, fallback?: string | null): string {
+  const raw = (code ?? "").toLowerCase();
+  const keys: Record<string, string> = {
+    ar: "arabic", ara: "arabic",
+    en: "english", eng: "english",
+    fa: "persian", per: "persian",
+    fr: "french", fre: "french",
+    de: "german", ger: "german",
+    es: "spanish", spa: "spanish",
+    it: "italian", ita: "italian",
+    pt: "portuguese", por: "portuguese",
+    tr: "turkish", tur: "turkish",
+    ru: "russian", rus: "russian",
+    ja: "japanese", jpn: "japanese",
+    ko: "korean", kor: "korean",
+    zh: "chinese", chi: "chinese",
+    hi: "hindi", hin: "hindi",
+    ur: "urdu", urd: "urdu",
+  };
+  if (keys[raw]) return t(`languages.${keys[raw]}`);
+  return fallback || t("editor.subtitleFile");
+}
+
+const subtitleChoices = computed(() => {
+  const choices: Array<{ value: string; label: string }> = [
+    { value: "none", label: t("editor.noSubtitleTrack") },
+  ];
+  if (editor.subtitlePath) {
+    choices.push({ value: "file", label: languageLabel(subtitleLanguage.value) });
+  }
+  for (const stream of subtitleStreams.value) {
+    choices.push({
+      value: `stream:${stream.index}`,
+      label: `${languageLabel(stream.language, stream.title)} · ${stream.codec}`,
+    });
+  }
+  return choices;
 });
 
 const audioStreams = computed(() =>
@@ -125,6 +172,15 @@ const subtitleStreams = computed(() =>
 );
 
 const canRenderVideo = computed(() => editor.media.videoSafe !== false);
+
+const videoShellStyle = computed(() => {
+  if (theater.value || videoScale.value >= 100) return {};
+  return { maxWidth: `${videoScale.value}%`, marginInline: "auto" };
+});
+
+function isArabicText(text: string): boolean {
+  return /[\u0600-\u06ff]/.test(text);
+}
 
 function stripSubtitleMarkup(text: string): string {
   return text
@@ -233,16 +289,17 @@ async function openVideo(): Promise<void> {
 async function loadVideo(path: string): Promise<void> {
   await editor.openVideo(path);
   if (editor.error) return;
+  panels.video = true;
   videoError.value = null;
   previewTried.value = false;
   videoSrc.value = isTauri() ? convertFileSrc(editor.previewPath || editor.videoPath || path) : path;
   selectedSubtitle.value = editor.subtitlePath ? "file" : "none";
+  subtitleLanguage.value = languageFromPath(editor.subtitlePath);
   await nextTick();
   video.value?.load();
   if (video.value && editor.currentMs > 0) video.value.currentTime = editor.currentMs / 1000;
   audioTrack.value = audioStreams.value.length ? 0 : null;
-  if (audioTrack.value !== null) void editor.loadWaveform(undefined, audioTrack.value);
-  else void editor.loadWaveform();
+  await editor.loadWaveform();
   bindVideo();
 }
 
@@ -257,7 +314,11 @@ async function openSubtitle(): Promise<void> {
   });
   if (typeof path !== "string") return;
   await editor.openSubtitle(path);
+  subtitleLanguage.value = languageFromPath(path);
+  selectedRows.value = new Set();
+  selectionAnchor.value = null;
   selectedSubtitle.value = "file";
+  if (!editor.videoPath) panels.video = false;
 }
 
 async function saveCurrent(forceDialog = false): Promise<string | null> {
@@ -318,9 +379,10 @@ function toggleMute(): void {
 }
 
 function toggleFullscreen(): void {
-  if (!video.value) return;
-  if (document.fullscreenElement) void document.exitFullscreen();
-  else void video.value.requestFullscreen?.();
+  // Use an in-app theater shell instead of WebKit's native fullscreen: on
+  // WebKitGTK the native transition can leave a black video surface.
+  if (!editor.videoPath) return;
+  theater.value = !theater.value;
 }
 
 function commitTime(cue: EditorCue, edge: "start" | "end", event: Event): void {
@@ -346,8 +408,72 @@ function addCue(): void {
   editor.addCue(editor.currentMs);
 }
 
+function selectedCueIds(): string[] {
+  return [...selectedRows.value].filter((id) => editor.cues.some((cue) => cue.id === id));
+}
+
+function onRowClick(cue: EditorCue, event: MouseEvent): void {
+  if (event.shiftKey && selectionAnchor.value) {
+    const ids = editor.cues.map((entry) => entry.id);
+    const from = ids.indexOf(selectionAnchor.value);
+    const to = ids.indexOf(cue.id);
+    if (from >= 0 && to >= 0) {
+      const start = Math.min(from, to);
+      const end = Math.max(from, to);
+      selectedRows.value = new Set(ids.slice(start, end + 1));
+    }
+  } else {
+    selectedRows.value = new Set([cue.id]);
+    selectionAnchor.value = cue.id;
+  }
+  editor.select(cue.id);
+  rowMenu.value = null;
+}
+
+function openRowMenu(event: MouseEvent, cue: EditorCue): void {
+  event.preventDefault();
+  if (!selectedRows.value.has(cue.id)) {
+    selectedRows.value = new Set([cue.id]);
+    selectionAnchor.value = cue.id;
+  }
+  editor.select(cue.id);
+  rowMenu.value = {
+    x: Math.min(event.clientX, window.innerWidth - 230),
+    y: Math.min(event.clientY, window.innerHeight - 260),
+  };
+}
+
 function deleteSelected(): void {
-  if (editor.selectedId) editor.deleteCue(editor.selectedId);
+  const ids = selectedCueIds();
+  if (!ids.length && editor.selectedId) ids.push(editor.selectedId);
+  for (const id of ids) editor.deleteCue(id);
+  selectedRows.value = new Set();
+  selectionAnchor.value = null;
+  rowMenu.value = null;
+}
+
+function shiftSelected(ms: number): void {
+  for (const id of selectedCueIds()) {
+    const cue = editor.cues.find((entry) => entry.id === id);
+    if (cue) {
+      editor.editCue(id, {
+        startMs: Math.max(0, cue.startMs + ms),
+        endMs: Math.max(0, cue.endMs + ms),
+      });
+    }
+  }
+  rowMenu.value = null;
+}
+
+function setSelectedEdge(edge: "start" | "end"): void {
+  for (const id of selectedCueIds()) editor.setCueFromPlayhead(id, edge);
+  rowMenu.value = null;
+}
+
+function selectAllRows(): void {
+  selectedRows.value = new Set(editor.cues.map((cue) => cue.id));
+  selectionAnchor.value = editor.cues[0]?.id ?? null;
+  rowMenu.value = null;
 }
 
 function applyOffset(): void {
@@ -433,6 +559,9 @@ async function extractTrack(stream: EditorStream): Promise<void> {
       streamIndex: stream.index,
     });
     await editor.openSubtitle(path);
+    subtitleLanguage.value = stream.language ?? null;
+    selectedRows.value = new Set();
+    selectionAnchor.value = null;
     selectedSubtitle.value = "file";
     toast.success(t("editor.extracted"), path);
   } catch (e) {
@@ -447,6 +576,7 @@ async function onSubtitleChoice(event: Event): Promise<void> {
   const value = (event.target as HTMLSelectElement).value;
   if (value === "none") {
     editor.clearSubtitles();
+    subtitleLanguage.value = null;
     selectedSubtitle.value = "none";
     return;
   }
@@ -487,7 +617,53 @@ function closeModal(): void {
 }
 
 function addChapter(): void {
-  editor.addChapter(editor.currentMs);
+  editor.addChapter(editor.currentMs, Math.min(editor.durationMs || editor.currentMs + 5000, editor.currentMs + 5000));
+}
+
+function commitChapterTime(
+  chapter: { id: string; timeMs: number; endMs: number },
+  edge: "start" | "end",
+  event: Event
+): void {
+  const parsed = parseTime((event.target as HTMLInputElement).value);
+  if (parsed === null) return;
+  editor.updateChapter(
+    chapter.id,
+    edge === "start" ? { timeMs: parsed } : { endMs: parsed }
+  );
+}
+
+function applyChapterTemplate(kind: "episode" | "movie"): void {
+  const total = editor.durationMs;
+  if (!total) {
+    toast.info(t("editor.chapterNeedsVideo"));
+    return;
+  }
+  if (editor.chapters.length && !window.confirm(t("editor.chapterReplaceConfirm"))) return;
+  let ranges: Array<{ title: string; timeMs: number; endMs: number }>;
+  if (kind === "episode") {
+    const intro = Math.min(total, 60_000);
+    const opening = Math.min(total, 120_000);
+    const ending = Math.max(opening, total - 90_000);
+    ranges = [
+      { title: t("editor.chapterIntro"), timeMs: 0, endMs: intro },
+      { title: t("editor.chapterOpening"), timeMs: intro, endMs: opening },
+      { title: t("editor.chapterEpisode"), timeMs: opening, endMs: ending },
+      { title: t("editor.chapterEnding"), timeMs: ending, endMs: total },
+    ];
+  } else {
+    const intro = Math.min(total, 120_000);
+    const credits = Math.max(intro, total - 120_000);
+    const names = Math.max(credits, total - 60_000);
+    ranges = [
+      { title: t("editor.chapterIntro"), timeMs: 0, endMs: intro },
+      { title: t("editor.chapterMovie"), timeMs: intro, endMs: credits },
+      { title: t("editor.chapterCredits"), timeMs: credits, endMs: names },
+      { title: t("editor.chapterPostCredits"), timeMs: names, endMs: total },
+    ];
+  }
+  editor.replaceChapters(ranges);
+  toast.success(t("editor.chapterTemplateApplied"));
 }
 
 function startRightResize(event: PointerEvent): void {
@@ -499,7 +675,7 @@ function moveRightResize(event: PointerEvent): void {
   if (!rightDragging || !workspace.value) return;
   const rect = workspace.value.getBoundingClientRect();
   const pct = ((rect.right - event.clientX) / rect.width) * 100;
-  rightWidth.value = Math.max(25, Math.min(55, Math.round(pct)));
+  rightWidth.value = Math.max(20, Math.min(70, Math.round(pct)));
 }
 
 function endRightResize(event: PointerEvent): void {
@@ -517,7 +693,7 @@ function startTableResize(event: PointerEvent): void {
 
 function moveTableResize(event: PointerEvent): void {
   if (!tableDragging) return;
-  tableHeight.value = Math.max(170, Math.min(620, tableStartHeight + event.clientY - tableStartY));
+  tableHeight.value = Math.max(130, Math.min(700, tableStartHeight + event.clientY - tableStartY));
 }
 
 function endTableResize(event: PointerEvent): void {
@@ -674,6 +850,11 @@ async function muxSubtitle(): Promise<void> {
       subtitlePath: editor.subtitlePath,
       outputPath: output,
       language: null,
+      chapters: editor.chapters.map((chapter) => ({
+        startMs: chapter.timeMs,
+        endMs: chapter.endMs,
+        title: chapter.title,
+      })),
     });
     toast.info(t("editor.muxStarted"), output);
   } catch (e) {
@@ -691,6 +872,10 @@ function onKeydown(event: KeyboardEvent): void {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
     event.preventDefault();
     void saveCurrent();
+    return;
+  }
+  if (event.key === "Escape" && theater.value) {
+    theater.value = false;
     return;
   }
   if (event.key === "Escape" && modal.value && !cleanBusy.value && !syncBusy.value) {
@@ -730,10 +915,12 @@ function loadUiState(): void {
     const state = JSON.parse(raw) as {
       rightWidth?: number;
       tableHeight?: number;
+      videoScale?: number;
       panels?: Partial<typeof panels>;
     };
-    if (typeof state.rightWidth === "number") rightWidth.value = Math.max(25, Math.min(55, state.rightWidth));
-    if (typeof state.tableHeight === "number") tableHeight.value = Math.max(170, Math.min(620, state.tableHeight));
+    if (typeof state.rightWidth === "number") rightWidth.value = Math.max(20, Math.min(70, state.rightWidth));
+    if (typeof state.tableHeight === "number") tableHeight.value = Math.max(130, Math.min(700, state.tableHeight));
+    if (typeof state.videoScale === "number") videoScale.value = Math.max(25, Math.min(100, state.videoScale));
     if (state.panels) Object.assign(panels, state.panels);
   } catch {
     // A corrupt preference must never block the editor.
@@ -744,7 +931,7 @@ function saveUiState(): void {
   try {
     localStorage.setItem(
       "subforge.editor.ui",
-      JSON.stringify({ rightWidth: rightWidth.value, tableHeight: tableHeight.value, panels })
+      JSON.stringify({ rightWidth: rightWidth.value, tableHeight: tableHeight.value, videoScale: videoScale.value, panels })
     );
   } catch {
     // Storage is optional.
@@ -760,11 +947,14 @@ onMounted(async () => {
       ? convertFileSrc(editor.previewPath || editor.videoPath)
       : editor.videoPath;
     selectedSubtitle.value = editor.subtitlePath ? "file" : "none";
+    subtitleLanguage.value = languageFromPath(editor.subtitlePath);
     audioTrack.value = audioStreams.value.length ? 0 : null;
     await nextTick();
     video.value?.load();
     if (video.value && editor.currentMs > 0) video.value.currentTime = editor.currentMs / 1000;
     bindVideo();
+  } else if (editor.cues.length) {
+    panels.video = false;
   }
 });
 
@@ -776,7 +966,18 @@ onBeforeUnmount(() => {
 });
 
 watch([volume, muted, playbackRate], applyVolume);
-watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
+watch([rightWidth, tableHeight, videoScale, panels], saveUiState, { deep: true });
+
+watch(
+  () => panels.video,
+  async (visible) => {
+    if (!visible) return;
+    await nextTick();
+    video.value?.load();
+    if (video.value && editor.currentMs > 0) video.value.currentTime = editor.currentMs / 1000;
+    bindVideo();
+  }
+);
 </script>
 
 <template>
@@ -798,12 +999,12 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
         </button>
         <button
           class="editor-tool"
-          :title="t('editor.save')"
+          :title="t('editor.saveSubtitlesHint')"
           :disabled="!editor.subtitlePath && !editor.cues.length"
           @click="saveCurrent()"
         >
           <Save class="h-4 w-4" />
-          <span class="hidden sm:inline">{{ t("editor.save") }}</span>
+          <span class="hidden sm:inline">{{ t("editor.saveSubtitles") }}</span>
         </button>
         <span class="mx-1 h-5 w-px bg-border" />
         <button class="editor-tool" :disabled="!editor.canUndo" :title="t('editor.undo')" @click="editor.undo">
@@ -875,17 +1076,23 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
               {{ t("editor.viewMenu") }}
               <ChevronDown class="h-3 w-3" />
             </button>
-            <div v-if="openMenu === 'view'" class="editor-menu end-0 top-full mt-1 w-52">
+            <div v-if="openMenu === 'view'" class="editor-menu end-0 top-full mt-1 w-56">
+              <label class="editor-menu-check"><input v-model="panels.video" type="checkbox" /> {{ t("editor.panelVideo") }}</label>
               <label class="editor-menu-check"><input v-model="panels.waveform" type="checkbox" /> {{ t("editor.panelWaveform") }}</label>
               <label class="editor-menu-check"><input v-model="panels.sync" type="checkbox" /> {{ t("editor.panelSync") }}</label>
               <label class="editor-menu-check"><input v-model="panels.media" type="checkbox" /> {{ t("editor.panelMedia") }}</label>
               <label class="editor-menu-check"><input v-model="panels.chapters" type="checkbox" /> {{ t("editor.panelChapters") }}</label>
+              <label class="editor-menu-check gap-2">{{ t("editor.videoSize") }}
+                <select v-model.number="videoScale" class="editor-select ms-auto !w-16">
+                  <option :value="100">100%</option><option :value="75">75%</option><option :value="50">50%</option><option :value="35">35%</option><option :value="25">25%</option>
+                </select>
+              </label>
             </div>
           </div>
 
-          <button class="editor-tool" :disabled="!editor.videoPath || !editor.cues.length" :title="t('editor.muxHint')" @click="muxSubtitle">
+          <button class="editor-tool" :disabled="!editor.videoPath || !editor.cues.length" :title="t('editor.mergeVideoHint')" @click="muxSubtitle">
             <Package class="h-4 w-4" />
-            <span class="hidden lg:inline">{{ t("editor.mux") }}</span>
+            <span class="hidden lg:inline">{{ t("editor.mergeVideo") }}</span>
           </button>
         </div>
       </div>
@@ -918,11 +1125,17 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
           v-else
           ref="workspace"
           class="editor-workspace grid grid-cols-1 gap-3"
-          :style="{ gridTemplateColumns: `minmax(0, 1fr) 6px minmax(290px, ${rightWidth}%)` }"
+          :style="{ gridTemplateColumns: `minmax(0, 1fr) 6px minmax(220px, ${rightWidth}%)` }"
         >
           <section class="min-w-0 space-y-3">
-            <!-- Video -->
-            <div class="relative overflow-hidden rounded-lg border border-border bg-black">
+            <!-- Video (hideable and resizable) -->
+            <div
+              v-if="panels.video"
+              class="video-shell"
+              :class="{ 'theater-shell': theater }"
+              :style="videoShellStyle"
+            >
+            <div class="video-frame relative overflow-hidden rounded-lg border border-border bg-black">
               <video
                 v-if="videoSrc && canRenderVideo"
                 ref="video"
@@ -953,7 +1166,7 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
               >
                 <p
                   class="subtitle-overlay whitespace-pre-line text-lg font-medium leading-snug text-white [text-shadow:0_2px_4px_rgba(0,0,0,0.9)]"
-                  dir="auto"
+                  :dir="isArabicText(editor.activeCue?.text ?? '') ? 'rtl' : 'auto'"
                   :style="overlayTextStyle"
                 >
                   {{ activeText }}
@@ -989,8 +1202,9 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
               />
               <button
                 class="editor-tool !h-7 !px-1.5"
-                :class="showOverlay ? 'text-accent' : 'text-text-muted'"
+                :class="showOverlay ? 'bg-accent text-white shadow-sm' : 'bg-bg-primary text-text-muted'"
                 :title="t('editor.overlayHint')"
+                :aria-pressed="showOverlay"
                 @click="showOverlay = !showOverlay"
               >
                 <b>T</b>
@@ -1009,6 +1223,13 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
                 :title="t('editor.volume')"
                 @input="onVolume"
               />
+              <select v-model.number="videoScale" class="editor-select !h-7" :title="t('editor.videoSize')">
+                <option :value="100">100%</option>
+                <option :value="75">75%</option>
+                <option :value="50">50%</option>
+                <option :value="35">35%</option>
+                <option :value="25">25%</option>
+              </select>
               <select v-model.number="playbackRate" class="editor-select !h-7" :title="t('editor.speed')" @change="applyVolume">
                 <option :value="0.5">0.5×</option>
                 <option :value="0.75">0.75×</option>
@@ -1021,9 +1242,9 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
                 <Maximize class="h-4 w-4" />
               </button>
             </div>
-            <div class="flex items-center justify-between gap-2 px-1 text-[11px] text-text-muted">
-              <span class="min-w-0 truncate">{{ mediaTitle || t("editor.noVideo") }}</span>
-              <span v-if="!canRenderVideo" class="text-warning">{{ t("editor.videoUnsafeShort") }}</span>
+            <div v-if="!canRenderVideo" class="px-1 text-[11px] text-warning">
+              {{ t("editor.videoUnsafeShort") }}
+            </div>
             </div>
 
             <!-- Resizer between picture area and subtitle table. -->
@@ -1041,6 +1262,7 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
               <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
                 <div class="flex min-w-0 items-center gap-2">
                   <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.subtitleTable") }}</h2>
+                  <span v-if="selectedRows.size > 1" class="rounded bg-accent/20 px-1.5 py-0.5 text-[10px] text-accent">{{ selectedRows.size }} {{ t("editor.selectedRows") }}</span>
                   <Loader2 v-if="subtitleLoading" class="h-3.5 w-3.5 animate-spin text-text-muted" />
                 </div>
                 <div class="flex min-w-0 items-center gap-1.5">
@@ -1051,17 +1273,14 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
                     :title="t('editor.subtitleTrackHint')"
                     @change="onSubtitleChoice"
                   >
-                    <option value="none">{{ t("editor.noSubtitleTrack") }}</option>
-                    <option v-if="editor.subtitlePath" value="file">{{ subtitleName }}</option>
                     <option
-                      v-for="stream in subtitleStreams"
-                      :key="stream.index"
-                      :value="`stream:${stream.index}`"
+                      v-for="choice in subtitleChoices"
+                      :key="choice.value"
+                      :value="choice.value"
                     >
-                      {{ stream.language || stream.title || `#${stream.index}` }} · {{ stream.codec }}
+                      {{ choice.label }}
                     </option>
                   </select>
-                  <span class="hidden max-w-32 truncate text-[11px] text-text-muted md:inline">{{ subtitleName }}</span>
                   <button class="editor-tool" :disabled="!editor.subtitlePath && !editor.cues.length" @click="saveCurrent(true)">
                     <Save class="h-3.5 w-3.5" />
                     <span class="hidden sm:inline">{{ t("editor.saveAs") }}</span>
@@ -1085,9 +1304,14 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
                       :key="cue.id"
                       :class="[
                         'border-t border-border/60 align-top',
-                        cue.id === editor.selectedId ? 'bg-accent/10' : 'hover:bg-bg-hover',
+                        selectedRows.has(cue.id)
+                          ? 'bg-accent/15'
+                          : cue.id === editor.selectedId
+                            ? 'bg-accent/10'
+                            : 'hover:bg-bg-hover',
                       ]"
-                      @click="editor.select(cue.id)"
+                      @click="onRowClick(cue, $event)"
+                      @contextmenu.prevent="openRowMenu($event, cue)"
                     >
                       <td class="px-2 py-1 text-text-muted">{{ index + 1 }}</td>
                       <td class="px-1 py-1">
@@ -1100,7 +1324,14 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
                         {{ ((cue.endMs - cue.startMs) / 1000).toFixed(2) }}
                       </td>
                       <td class="px-2 py-1" dir="auto">
-                        <textarea class="editor-text" rows="2" :value="displayText(cue)" dir="auto" @click.stop @change="commitText(cue, $event)" />
+                        <textarea
+                          class="editor-text"
+                          rows="2"
+                          :value="displayText(cue)"
+                          :dir="isArabicText(cue.text) ? 'rtl' : 'auto'"
+                          @click.stop
+                          @change="commitText(cue, $event)"
+                        />
                       </td>
                     </tr>
                     <tr v-if="!editor.cues.length">
@@ -1136,7 +1367,7 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
                   >
                     <option value="">{{ t("editor.noAudioTrack") }}</option>
                     <option v-for="(stream, index) in audioStreams" :key="stream.index" :value="index">
-                      {{ stream.language || stream.title || `#${stream.index}` }}
+                      {{ languageLabel(stream.language, stream.title) }}
                     </option>
                   </select>
                   <button class="editor-tool" :title="t('editor.zoomOut')" @click="editor.zoom = Math.max(0.1, editor.zoom / 1.5)">
@@ -1190,19 +1421,29 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
                   <Plus class="h-3.5 w-3.5" /> {{ t("editor.addChapter") }}
                 </button>
               </div>
-              <div v-if="editor.chapters.length" class="max-h-40 space-y-1 overflow-auto">
-                <div v-for="chapter in editor.chapters" :key="chapter.id" class="flex items-center gap-1.5">
-                  <button class="editor-time !w-16 shrink-0 text-start" dir="ltr" @click="seek(chapter.timeMs)">
-                    {{ shortTime(chapter.timeMs) }}
-                  </button>
-                  <input
-                    class="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-[11px] text-text-primary outline-none focus:border-accent"
-                    :value="chapter.title"
-                    @change="editor.renameChapter(chapter.id, ($event.target as HTMLInputElement).value)"
-                  />
-                  <button class="editor-tool !h-6 !px-1" @click="editor.removeChapter(chapter.id)">
-                    <X class="h-3 w-3" />
-                  </button>
+              <div class="mb-2 flex flex-wrap gap-1.5">
+                <button class="editor-secondary" @click="applyChapterTemplate('episode')">{{ t("editor.chapterTemplateEpisode") }}</button>
+                <button class="editor-secondary" @click="applyChapterTemplate('movie')">{{ t("editor.chapterTemplateMovie") }}</button>
+              </div>
+              <div v-if="editor.chapters.length" class="max-h-56 space-y-1 overflow-auto">
+                <div v-for="chapter in editor.chapters" :key="chapter.id" class="rounded border border-border/60 p-1">
+                  <div class="flex items-center gap-1.5">
+                    <input
+                      class="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-[11px] font-medium text-text-primary outline-none focus:border-accent"
+                      :value="chapter.title"
+                      @change="editor.renameChapter(chapter.id, ($event.target as HTMLInputElement).value)"
+                    />
+                    <button class="editor-tool !h-6 !px-1" @click="editor.removeChapter(chapter.id)">
+                      <X class="h-3 w-3" />
+                    </button>
+                  </div>
+                  <div class="mt-1 flex items-center gap-1 text-[10px] text-text-muted">
+                    <span>{{ t("editor.start") }}</span>
+                    <input class="editor-time !w-[92px]" :value="timeLabel(chapter.timeMs)" dir="ltr" @change="commitChapterTime(chapter, 'start', $event)" />
+                    <span>{{ t("editor.end") }}</span>
+                    <input class="editor-time !w-[92px]" :value="timeLabel(chapter.endMs)" dir="ltr" @change="commitChapterTime(chapter, 'end', $event)" />
+                    <button class="ms-auto text-accent hover:underline" @click="seek(chapter.timeMs)">{{ t("editor.go") }}</button>
+                  </div>
                 </div>
               </div>
               <p v-else class="text-[11px] text-text-muted">{{ t("editor.noChapters") }}</p>
@@ -1317,6 +1558,36 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
         </div>
       </div>
     </div>
+
+    <div v-if="rowMenu" class="fixed inset-0 z-[90]" @click="rowMenu = null" @contextmenu.prevent="rowMenu = null">
+      <div
+        class="absolute w-56 rounded-lg border border-border bg-bg-secondary p-1 text-xs shadow-2xl"
+        :style="{ left: `${rowMenu.x}px`, top: `${rowMenu.y}px` }"
+        @click.stop
+      >
+        <p class="px-2 py-1 text-[10px] text-text-muted">
+          {{ selectedRows.size }} {{ t("editor.selectedRows") }}
+        </p>
+        <button class="editor-menu-item" @click="deleteSelected">
+          <Trash2 class="h-3.5 w-3.5" /> {{ t("editor.deleteSelected") }}
+        </button>
+        <div class="my-1 grid grid-cols-2 gap-1 px-1">
+          <button class="editor-secondary justify-center" @click="shiftSelected(-1000)">−1s</button>
+          <button class="editor-secondary justify-center" @click="shiftSelected(1000)">+1s</button>
+          <button class="editor-secondary justify-center" @click="shiftSelected(-100)">−100ms</button>
+          <button class="editor-secondary justify-center" @click="shiftSelected(100)">+100ms</button>
+        </div>
+        <button class="editor-menu-item" @click="setSelectedEdge('start')">
+          <Scissors class="h-3.5 w-3.5" /> {{ t("editor.startAtPlayhead") }}
+        </button>
+        <button class="editor-menu-item" @click="setSelectedEdge('end')">
+          <Scissors class="h-3.5 w-3.5 rotate-180" /> {{ t("editor.endAtPlayhead") }}
+        </button>
+        <button class="editor-menu-item" @click="selectAllRows">
+          <Check class="h-3.5 w-3.5" /> {{ t("editor.selectAll") }}
+        </button>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -1339,6 +1610,7 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
 .editor-text {
   @apply w-full resize-y rounded border border-transparent bg-transparent px-1 py-0.5 text-xs text-text-primary outline-none focus:border-accent focus:bg-bg-primary;
   unicode-bidi: plaintext;
+  font-family: "Noto Sans Arabic", "Noto Naskh Arabic", var(--font-sans, sans-serif);
 }
 .editor-menu {
   @apply absolute z-50 rounded-lg border border-border bg-bg-secondary p-1 shadow-xl;
@@ -1368,6 +1640,48 @@ watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
 .subtitle-overlay {
   unicode-bidi: plaintext;
   text-wrap: balance;
+  user-select: none;
+  pointer-events: none;
+  font-family: "Noto Sans Arabic", "Noto Naskh Arabic", var(--font-sans, sans-serif);
+}
+.video-shell {
+  min-width: 0;
+  user-select: none;
+}
+.video-shell video,
+.video-frame {
+  user-select: none;
+}
+.theater-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  max-width: none !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: #000;
+}
+.theater-shell .video-frame {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  border: 0;
+  border-radius: 0;
+}
+.theater-shell .video-frame video {
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  aspect-ratio: auto;
+}
+.theater-shell > div:last-child {
+  background: #000;
+}
+.theater-shell .subtitle-overlay {
+  font-size: clamp(20px, 3vw, 42px);
 }
 .editor-workspace {
   align-items: start;

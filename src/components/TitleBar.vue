@@ -1,16 +1,47 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { isTauri } from "../api/client";
 import { Minus, Square, Copy, X } from "lucide-vue-next";
 import NotificationBell from "./NotificationBell.vue";
+import { useAppStore } from "../stores/appStore";
+import { useEditorStore } from "../stores/editorStore";
 
 // This same frontend bundle is served plain by the Axum server in a browser
 // tab (no window to control) as well as embedded in the Tauri desktop shell
 // — the titlebar (and every Tauri window-control call) only makes sense in
 // the latter, so the whole component is gated on this single check.
 const isDesktop = isTauri();
+const { t } = useI18n();
+const app = useAppStore();
+const editor = useEditorStore();
 
 const isMaximized = ref(false);
+
+const fileName = computed(() => {
+  const path = editor.videoPath || editor.subtitlePath;
+  return path ? path.split(/[\\/]/).pop() ?? path : null;
+});
+
+const title = computed(() => {
+  if (app.view === "home") return "SubForge";
+  const page =
+    app.view === "editor"
+      ? t("nav.editor")
+      : app.view === "subtitle"
+        ? t("nav.subtitles")
+        : app.view === "audio"
+          ? t("nav.audio")
+          : app.view === "batch"
+            ? t("nav.batch")
+            : app.view === "transcribe"
+              ? t("nav.speechToText")
+              : app.view === "translate"
+                ? t("nav.translate")
+                : t("nav.settings");
+  const suffix = app.view === "editor" && fileName.value ? ` (${fileName.value})` : "";
+  return `SubForge - ${page}${suffix}`;
+});
 let unlistenResize: (() => void) | null = null;
 
 // `getCurrentWindow()` touches Tauri's window API — only ever call it behind
@@ -76,6 +107,17 @@ onMounted(async () => {
   }
 });
 
+watch(title, async (value) => {
+  document.title = value;
+  if (!isDesktop) return;
+  try {
+    const win = await getWindow();
+    await win.setTitle(value);
+  } catch {
+    // The custom titlebar still reflects the page when the native call fails.
+  }
+}, { immediate: true });
+
 onUnmounted(() => {
   if (unlistenResize) unlistenResize();
 });
@@ -89,7 +131,7 @@ onUnmounted(() => {
     @dblclick="toggleMaximize"
   >
     <div data-tauri-drag-region class="flex-1 h-full flex items-center px-3">
-      <span class="text-xs font-medium text-text-secondary">SubForge</span>
+      <span class="text-xs font-medium text-text-secondary">{{ title }}</span>
     </div>
 
     <div class="flex items-stretch h-full shrink-0">

@@ -40,6 +40,11 @@ const visibleMs = computed(() =>
   Math.max(1000, (hostWidth.value / Math.max(0.1, props.zoom)) * 1000)
 );
 const maxViewStart = computed(() => Math.max(0, props.durationMs - visibleMs.value));
+const peakScale = computed(() => {
+  let max = 0;
+  for (const value of props.peaks) max = Math.max(max, Math.abs(value));
+  return max > 0.0001 ? 1 / max : 1;
+});
 
 let observer: ResizeObserver | null = null;
 let drag: { id: string; edge: "start" | "end"; startMs: number; endMs: number } | null =
@@ -93,7 +98,9 @@ function draw(): void {
   const foreground = css("--color-text-primary", css("--foreground", "#ddd"));
 
   const ruler = 24;
-  const lane = 48;
+  const textLane = 30;
+  const cueLane = 28;
+  const lane = textLane + cueLane;
   const waveTop = ruler + lane;
   const waveHeight = height - waveTop;
   const mid = waveTop + waveHeight / 2;
@@ -110,7 +117,7 @@ function draw(): void {
   ctx.strokeStyle = border;
   ctx.fillStyle = muted;
   ctx.lineWidth = 1;
-  ctx.font = "10px system-ui, sans-serif";
+  ctx.font = "10px \"Noto Sans Arabic\", system-ui, sans-serif";
   ctx.textBaseline = "top";
   const firstTick = Math.floor(viewStart.value / 1000 / step) * step;
   for (let sec = firstTick; sec * 1000 <= end; sec += step) {
@@ -142,8 +149,8 @@ function draw(): void {
       const ms = (index / 2) * props.sampleMs;
       const x = xFor(ms);
       if (x < 0 || x > width) continue;
-      const min = props.peaks[index] ?? 0;
-      const max = props.peaks[index + 1] ?? 0;
+      const min = (props.peaks[index] ?? 0) * peakScale.value;
+      const max = (props.peaks[index + 1] ?? 0) * peakScale.value;
       ctx.moveTo(x, mid + min * (waveHeight / 2 - 4));
       ctx.lineTo(x, mid + max * (waveHeight / 2 - 4));
     }
@@ -155,39 +162,42 @@ function draw(): void {
     ctx.fillText("No waveform yet", 12, waveTop + 18);
   }
 
-  // Cue blocks, with readable text when there is room.
+  // Text lives in its own lane above the waveform. Only the start of the text
+  // is drawn and clipped to the cue width, so a tiny cue still tells the user
+  // what it contains without forcing the whole line into the block.
   ctx.textBaseline = "middle";
   for (const cue of props.cues) {
     const x1 = xFor(cue.startMs);
     const x2 = xFor(cue.endMs);
     if (x2 < 0 || x1 > width) continue;
     const selected = cue.id === props.selectedId;
-    ctx.fillStyle = selected ? "rgba(99,102,241,0.55)" : "rgba(99,102,241,0.20)";
-    ctx.strokeStyle = selected ? accent : "rgba(99,102,241,0.45)";
-    ctx.lineWidth = selected ? 2 : 1;
     const left = Math.max(-4, x1 + 1);
     const right = Math.min(width + 4, x2 - 1);
     const blockWidth = Math.max(2, right - left);
-    ctx.beginPath();
-    ctx.roundRect(left, ruler + 4, blockWidth, lane - 8, 3);
-    ctx.fill();
-    ctx.stroke();
 
     const text = plainText(cue.text ?? "");
-    if (text && blockWidth > 44) {
+    if (text && blockWidth > 18) {
       ctx.save();
       ctx.beginPath();
-      ctx.rect(left + 3, ruler + 6, blockWidth - 6, lane - 12);
+      ctx.rect(left + 2, ruler, Math.max(1, blockWidth - 4), textLane);
       ctx.clip();
       ctx.fillStyle = selected ? "#ffffff" : foreground;
-      ctx.font = "10px system-ui, sans-serif";
+      ctx.font = "10px \"Noto Sans Arabic\", system-ui, sans-serif";
       const rtl = /[\u0600-\u06ff]/.test(text);
       ctx.direction = rtl ? "rtl" : "ltr";
       ctx.textAlign = rtl ? "right" : "left";
       const textX = rtl ? right - 3 : left + 4;
-      ctx.fillText(text, textX, ruler + lane / 2 + 1, blockWidth - 7);
+      ctx.fillText(text, textX, ruler + textLane / 2, Math.max(1, blockWidth - 6));
       ctx.restore();
     }
+
+    ctx.fillStyle = selected ? "rgba(99,102,241,0.55)" : "rgba(99,102,241,0.20)";
+    ctx.strokeStyle = selected ? accent : "rgba(99,102,241,0.45)";
+    ctx.lineWidth = selected ? 2 : 1;
+    ctx.beginPath();
+    ctx.roundRect(left, ruler + textLane + 2, blockWidth, cueLane - 4, 3);
+    ctx.fill();
+    ctx.stroke();
   }
   ctx.textAlign = "start";
   ctx.direction = "ltr";

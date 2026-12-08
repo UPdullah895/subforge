@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Output};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use subforge_deps::HideWindow;
@@ -460,6 +461,90 @@ pub fn merge_subtitles(
     let args = merge_args(video_path, subtitles, output_path, false);
     let output = mkv_command(&mkvmerge.path).args(&args).output()?;
     check(ToolId::Mkvmerge, output)?;
+    Ok(())
+}
+
+/// One chapter range to write into an MKV. The end is explicit because some
+/// players use it to show the active chapter duration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChapterSpec {
+    pub start_ms: i64,
+    pub end_ms: Option<i64>,
+    pub title: String,
+}
+
+fn xml_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+fn chapter_time(ms: i64) -> String {
+    let total = ms.max(0);
+    let hours = total / 3_600_000;
+    let minutes = (total % 3_600_000) / 60_000;
+    let seconds = (total % 60_000) / 1000;
+    let millis = total % 1000;
+    format!("{hours:02}:{minutes:02}:{seconds:02}.{millis:03}")
+}
+
+fn chapters_xml(chapters: &[ChapterSpec]) -> String {
+    let mut xml = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Chapters>\n  <EditionEntry>\n",
+    );
+    for chapter in chapters {
+        xml.push_str("    <ChapterAtom>\n");
+        xml.push_str(&format!(
+            "      <ChapterTimeStart>{}</ChapterTimeStart>\n",
+            chapter_time(chapter.start_ms)
+        ));
+        if let Some(end) = chapter.end_ms {
+            xml.push_str(&format!(
+                "      <ChapterTimeEnd>{}</ChapterTimeEnd>\n",
+                chapter_time(end.max(chapter.start_ms))
+            ));
+        }
+        xml.push_str("      <ChapterDisplay>\n");
+        xml.push_str(&format!(
+            "        <ChapterString>{}</ChapterString>\n",
+            xml_escape(&chapter.title)
+        ));
+        xml.push_str("      </ChapterDisplay>\n    </ChapterAtom>\n");
+    }
+    xml.push_str("  </EditionEntry>\n</Chapters>\n");
+    xml
+}
+
+/// Attach named chapters to an existing MKV using mkvpropedit. Used after a
+/// subtitle merge so the editor's chapter ranges survive in the output file.
+pub fn apply_chapters(
+    paths: &ToolPaths,
+    file_path: &str,
+    chapters: &[ChapterSpec],
+) -> Result<(), ToolError> {
+    if chapters.is_empty() {
+        return Ok(());
+    }
+    let mkvpropedit = resolve(ToolId::Mkvpropedit, paths)?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let xml_path = std::env::temp_dir().join(format!(
+        "subforge-chapters-{}-{stamp}.xml",
+        std::process::id()
+    ));
+    std::fs::write(&xml_path, chapters_xml(chapters))?;
+    let output = mkv_command(&mkvpropedit.path)
+        .arg("--chapters")
+        .arg(&xml_path)
+        .arg(file_path)
+        .output();
+    let _ = std::fs::remove_file(&xml_path);
+    check(ToolId::Mkvpropedit, output?)?;
     Ok(())
 }
 

@@ -46,6 +46,7 @@ export interface EditorSubtitleResponse {
 export interface EditorChapter {
   id: string;
   timeMs: number;
+  endMs: number;
   title: string;
 }
 
@@ -281,13 +282,39 @@ export const useEditorStore = defineStore("editor", () => {
     redoStack.value = [];
   }
 
-  function addChapter(timeMs = currentMs.value): void {
+  function addChapter(timeMs = currentMs.value, endMs = timeMs + 5000): void {
+    const start = Math.max(0, Math.round(timeMs));
+    const end = Math.max(start, Math.round(endMs));
     chapters.value.push({
       id: `chapter-${nextId++}`,
-      timeMs: Math.max(0, Math.round(timeMs)),
+      timeMs: start,
+      endMs: end,
       title: `Chapter ${chapters.value.length + 1}`,
     });
     chapters.value.sort((a, b) => a.timeMs - b.timeMs);
+  }
+
+  function updateChapter(
+    id: string,
+    patch: Partial<Pick<EditorChapter, "timeMs" | "endMs" | "title">>
+  ): void {
+    const chapter = chapters.value.find((entry) => entry.id === id);
+    if (!chapter) return;
+    if (patch.timeMs !== undefined) chapter.timeMs = Math.max(0, Math.round(patch.timeMs));
+    if (patch.endMs !== undefined) chapter.endMs = Math.max(chapter.timeMs, Math.round(patch.endMs));
+    if (patch.title !== undefined) chapter.title = patch.title;
+    chapters.value.sort((a, b) => a.timeMs - b.timeMs);
+  }
+
+  function replaceChapters(next: Array<Omit<EditorChapter, "id">>): void {
+    chapters.value = next
+      .map((chapter) => ({
+        ...chapter,
+        id: `chapter-${nextId++}`,
+        timeMs: Math.max(0, Math.round(chapter.timeMs)),
+        endMs: Math.max(0, Math.round(chapter.endMs)),
+      }))
+      .sort((a, b) => a.timeMs - b.timeMs);
   }
 
   function removeChapter(id: string): void {
@@ -458,6 +485,8 @@ export const useEditorStore = defineStore("editor", () => {
     retime,
     setCueFromPlayhead,
     addChapter,
+    updateChapter,
+    replaceChapters,
     removeChapter,
     renameChapter,
     undo,

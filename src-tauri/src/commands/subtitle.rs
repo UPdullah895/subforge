@@ -102,6 +102,14 @@ pub async fn extract_all_subtitles(
     .await
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeChapter {
+    pub start_ms: i64,
+    pub end_ms: Option<i64>,
+    pub title: String,
+}
+
 #[tauri::command]
 pub async fn merge_subtitle_into_video(
     app: AppHandle,
@@ -111,6 +119,7 @@ pub async fn merge_subtitle_into_video(
     subtitle_path: String,
     output_path: String,
     language: Option<String>,
+    chapters: Option<Vec<MergeChapter>>,
 ) -> Result<String, String> {
     let job_id = format!("merge-{}", uuid::Uuid::new_v4());
 
@@ -134,6 +143,15 @@ pub async fn merge_subtitle_into_video(
     let controls_clone = controls.inner().clone();
     let job_id_clone = job_id.clone();
     let paths = tool_paths();
+    let chapter_specs: Vec<mkvtoolnix::ChapterSpec> = chapters
+        .unwrap_or_default()
+        .into_iter()
+        .map(|chapter| mkvtoolnix::ChapterSpec {
+            start_ms: chapter.start_ms,
+            end_ms: chapter.end_ms,
+            title: chapter.title,
+        })
+        .collect();
 
     tokio::spawn(async move {
         let control = Arc::new(crate::jobs::JobControl::new());
@@ -166,7 +184,14 @@ pub async fn merge_subtitle_into_video(
                 );
             },
         )
-        .await;
+        .await
+        .and_then(|()| {
+            if chapter_specs.is_empty() {
+                Ok(())
+            } else {
+                mkvtoolnix::apply_chapters(&paths, &output_path, &chapter_specs)
+            }
+        });
 
         if let Err(e) = result {
             let cancelled = matches!(e, ToolError::Cancelled);
