@@ -969,6 +969,13 @@ watch([volume, muted, playbackRate], applyVolume);
 watch([rightWidth, tableHeight, videoScale, panels], saveUiState, { deep: true });
 
 watch(
+  () => [editor.videoPath, editor.cues.length],
+  () => {
+    if (!editor.videoPath && editor.cues.length) panels.video = false;
+  }
+);
+
+watch(
   () => panels.video,
   async (visible) => {
     if (!visible) return;
