@@ -21,6 +21,55 @@ const AUDIO_EXTS: &[&str] = &[
 ];
 const SUB_EXTS: &[&str] = &["srt", "ass", "ssa", "vtt"];
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorCleanCue {
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub text: String,
+    #[serde(default)]
+    pub comment: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorCleanHit {
+    pub index: usize,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub text: String,
+    pub rule: String,
+}
+
+/// Preview the ads/credits cleaner against the in-memory editor cues.
+/// The editor calls this before deleting anything; the user can veto each row.
+#[tauri::command]
+pub fn editor_clean_preview(cues: Vec<EditorCleanCue>) -> Vec<EditorCleanHit> {
+    use subforge_core::subtitle::clean::{preview, CleanOptions};
+
+    let doc = SubtitleDoc::new(
+        Format::Srt,
+        cues.into_iter()
+            .map(|cue| {
+                let mut out = Cue::new(cue.start_ms, cue.end_ms, cue.text);
+                out.comment = cue.comment;
+                out
+            })
+            .collect(),
+    );
+    preview(&doc, &CleanOptions::default())
+        .removed
+        .into_iter()
+        .map(|hit| EditorCleanHit {
+            index: hit.index,
+            start_ms: hit.start_ms,
+            end_ms: hit.end_ms,
+            text: hit.text,
+            rule: hit.rule,
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaStream {
@@ -296,7 +345,9 @@ fn gstreamer_audio_sink_available() -> bool {
             .arg("autoaudiosink")
             .output()
         else {
-            return true;
+            // AppImages often do not ship gst-inspect. Fall back to the plugin
+            // file so a missing sink still disables the video instead of crashing.
+            return gst_plugin_file_exists("libgstautodetect.so");
         };
         output.status.success()
     }
@@ -304,6 +355,16 @@ fn gstreamer_audio_sink_available() -> bool {
     {
         true
     }
+}
+
+#[cfg(target_os = "linux")]
+fn gst_plugin_file_exists(name: &str) -> bool {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("GST_PLUGIN_PATH")
+        .map(|paths| std::env::split_paths(&paths).collect())
+        .unwrap_or_default();
+    dirs.push(PathBuf::from("/usr/lib/gstreamer-1.0"));
+    dirs.push(PathBuf::from("/usr/lib64/gstreamer-1.0"));
+    dirs.into_iter().any(|dir| dir.join(name).is_file())
 }
 
 #[tauri::command]
@@ -518,10 +579,10 @@ fn waveform_sync(path: &str, audio_track: Option<usize>) -> Result<Waveform, Str
     if samples.is_empty() {
         return Err("the audio track is empty".into());
     }
-    // 20 ms at 8 kHz = 160 samples. Cap the number of returned pairs so a
-    // multi-hour film cannot flood the IPC bridge.
-    let mut bucket = 160usize;
-    while samples.len() / bucket > 1_500_000 {
+    // 100 ms at 8 kHz = 800 samples. A whole film is still detailed enough for
+    // cue lanes, and a multi-hour file cannot flood the IPC bridge.
+    let mut bucket = 800usize;
+    while samples.len() / bucket > 500_000 {
         bucket *= 2;
     }
     let mut peaks = Vec::with_capacity((samples.len() / bucket + 1) * 2);
@@ -845,5 +906,32 @@ mod tests {
             assert!(format_from_str(ext).is_ok());
         }
         assert!(format_from_str("txt").is_err());
+    }
+
+    #[test]
+    fn clean_preview_flags_credit_lines_without_deleting_them() {
+        let hits = editor_clean_preview(vec![
+            EditorCleanCue {
+                start_ms: 0,
+                end_ms: 1000,
+                text: "ترجمة: فريق الترجمة".into(),
+                comment: false,
+            },
+            EditorCleanCue {
+                start_ms: 1000,
+                end_ms: 2000,
+                text: "Hello".into(),
+                comment: false,
+            },
+            EditorCleanCue {
+                start_ms: 2000,
+                end_ms: 3000,
+                text: "Join us at https://example.com".into(),
+                comment: false,
+            },
+        ]);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].index, 0);
+        assert_eq!(hits[1].rule, "link");
     }
 }

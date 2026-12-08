@@ -1,35 +1,44 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type CSSProperties } from "vue";
 import { useI18n } from "vue-i18n";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
+  Check,
+  ChevronDown,
   FileText,
   Languages,
   Loader2,
+  Maximize,
   Mic,
+  Package,
   Pause,
   Play,
   Plus,
   Redo2,
   Save,
   Scissors,
+  Settings2,
   Trash2,
   Undo2,
   Video,
+  Volume2,
+  VolumeX,
+  Wand2,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-vue-next";
 import { apiInvoke, isTauri } from "../api/client";
 import { open, save as saveDialog } from "../utils/dialog";
-import { useAppStore } from "../stores/appStore";
 import { useEditorStore, type EditorCue, type EditorStream } from "../stores/editorStore";
 import { useToastStore } from "../stores/toastStore";
 import { openPath } from "../utils/openExternal";
 import WaveformTimeline from "../components/editor/WaveformTimeline.vue";
+import TranslateView from "./TranslateView.vue";
+import TranscribeView from "./TranscribeView.vue";
 
 const { t } = useI18n();
-const app = useAppStore();
 const editor = useEditorStore();
 const toast = useToastStore();
 
@@ -40,7 +49,62 @@ const videoError = ref<string | null>(null);
 const offsetMs = ref(0);
 const showOverlay = ref(true);
 const audioTrack = ref<number | null>(null);
+const selectedSubtitle = ref("none");
+const subtitleLoading = ref(false);
+const volume = ref(1);
+const muted = ref(false);
+const playbackRate = ref(1);
+const openMenu = ref<"subtitles" | "audio" | "view" | null>(null);
+const modal = ref<"translate" | "transcribe" | "clean" | "sync" | null>(null);
+const rightWidth = ref(38);
+const tableHeight = ref(300);
+const workspace = ref<HTMLElement | null>(null);
+const panels = reactive({
+  waveform: true,
+  sync: true,
+  media: true,
+  chapters: true,
+});
+
+const cleanHits = ref<
+  Array<{
+    index: number;
+    startMs: number;
+    endMs: number;
+    text: string;
+    rule: string;
+    selected: boolean;
+    replacement: string;
+  }>
+>([]);
+const cleanBusy = ref(false);
+const syncBusy = ref(false);
+const syncResult = ref<SyncCheckResponse | null>(null);
+const syncError = ref<string | null>(null);
 let raf = 0;
+let rightDragging = false;
+let tableDragging = false;
+let tableStartY = 0;
+let tableStartHeight = 0;
+
+interface SyncCheckResponse {
+  check: {
+    verdict: string;
+    cue_count: number;
+    suggested_shift_ms: number | null;
+    suggested_fix: { from: number; to: number } | null;
+    issues: Array<{ kind: string; message: string }>;
+  };
+  deep: {
+    verdict: string;
+    reason: string;
+    offset_ms: number | null;
+    suggested_shift_ms: number | null;
+    suggested_fix: { from: number; to: number } | null;
+    matches: unknown[];
+  } | null;
+  model: string | null;
+}
 
 const mediaTitle = computed(() => {
   if (!editor.videoPath) return "";
@@ -52,29 +116,59 @@ const subtitleName = computed(() => {
   return editor.subtitlePath.split(/[\\/]/).pop() ?? editor.subtitlePath;
 });
 
-const activeText = computed(() =>
-  editor.activeCue ? editor.activeCue.text.replace(/\\N/gi, "\n") : ""
+const audioStreams = computed(() =>
+  editor.media.streams.filter((stream) => stream.kind === "audio")
+);
+
+const subtitleStreams = computed(() =>
+  editor.media.streams.filter((stream) => stream.kind === "subtitle")
 );
 
 const canRenderVideo = computed(() => editor.media.videoSafe !== false);
 
+function stripSubtitleMarkup(text: string): string {
+  return text
+    .replace(/\{[^}]*\}/g, "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/\\N/gi, "\n")
+    .replace(/\\n/gi, "\n")
+    .trim();
+}
+
+const activeText = computed(() =>
+  editor.activeCue ? stripSubtitleMarkup(editor.activeCue.text) : ""
+);
+
+function assAlign(text: string): number {
+  const match = text.match(/\\an([1-9])/i);
+  return match ? Number(match[1]) : 2;
+}
+
+const overlayStyle = computed(() => {
+  const align = assAlign(editor.activeCue?.text ?? "");
+  const vertical = align >= 7 ? "flex-start" : align >= 4 && align <= 6 ? "center" : "flex-end";
+  return {
+    alignItems: vertical,
+    justifyContent: "center",
+  };
+});
+
+const overlayTextStyle = computed<CSSProperties>(() => {
+  const align = assAlign(editor.activeCue?.text ?? "");
+  const textAlign: CSSProperties["textAlign"] =
+    align === 1 || align === 4 || align === 7
+      ? "left"
+      : align === 3 || align === 6 || align === 9
+        ? "right"
+        : "center";
+  return { textAlign, maxWidth: "92%" };
+});
+
 const encodingLabel = computed(() => (editor.encoding || "utf-8").toUpperCase());
 
 function displayText(cue: EditorCue): string {
-  return cue.text.replace(/\\N/gi, "\n");
+  return stripSubtitleMarkup(cue.text);
 }
-
-function onTimeUpdate(event: Event): void {
-  const el = event.target as HTMLVideoElement;
-  editor.setCurrent(el.currentTime * 1000);
-}
-
-const audioStreams = computed(() =>
-  editor.media.streams.filter((stream) => stream.kind === "audio")
-);
-const subtitleStreams = computed(() =>
-  editor.media.streams.filter((stream) => stream.kind === "subtitle")
-);
 
 function timeLabel(ms: number): string {
   const total = Math.max(0, Math.round(ms));
@@ -83,6 +177,14 @@ function timeLabel(ms: number): string {
   const s = Math.floor((total % 60_000) / 1000);
   const millis = total % 1000;
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(millis).padStart(3, "0")}`;
+}
+
+function shortTime(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }
 
 function parseTime(value: string): number | null {
@@ -100,7 +202,7 @@ function parseTime(value: string): number | null {
     if (!/^\d+(\.\d+)?$/.test(m) || !/^\d+(\.\d+)?$/.test(s)) return null;
     millis = Math.round((Number(m) * 60 + Number(s)) * 1000);
   } else {
-    if (!/^\d+(\.\d+)?$/.test(text as string)) return null;
+    if (!/^\d+(\.\d+)?$/.test(text)) return null;
     millis = Math.round(Number(text) * 1000);
   }
   return Number.isFinite(millis) ? Math.max(0, millis) : null;
@@ -133,11 +235,14 @@ async function loadVideo(path: string): Promise<void> {
   if (editor.error) return;
   videoError.value = null;
   previewTried.value = false;
-  videoSrc.value = isTauri() ? convertFileSrc(editor.videoPath || path) : path;
+  videoSrc.value = isTauri() ? convertFileSrc(editor.previewPath || editor.videoPath || path) : path;
+  selectedSubtitle.value = editor.subtitlePath ? "file" : "none";
   await nextTick();
   video.value?.load();
-  audioTrack.value = null;
-  void editor.loadWaveform();
+  if (video.value && editor.currentMs > 0) video.value.currentTime = editor.currentMs / 1000;
+  audioTrack.value = audioStreams.value.length ? 0 : null;
+  if (audioTrack.value !== null) void editor.loadWaveform(undefined, audioTrack.value);
+  else void editor.loadWaveform();
   bindVideo();
 }
 
@@ -152,29 +257,30 @@ async function openSubtitle(): Promise<void> {
   });
   if (typeof path !== "string") return;
   await editor.openSubtitle(path);
+  selectedSubtitle.value = "file";
 }
 
-async function saveCurrent(forceDialog = false): Promise<void> {
-  if (!editor.subtitlePath || forceDialog) {
-    const path = await saveDialog({
+async function saveCurrent(forceDialog = false): Promise<string | null> {
+  let target = editor.subtitlePath;
+  if (!target || forceDialog) {
+    target = await saveDialog({
       title: t("editor.saveSubtitle"),
       defaultPath: editor.subtitlePath ?? "subtitle.srt",
       filters: [
         { name: t("editor.subtitleFiles"), extensions: ["srt", "ass", "ssa", "vtt"] },
       ],
     });
-    if (!path) return;
-    const result = await editor.save(path);
-    if (result) toast.success(t("editor.saved"), result.path);
-    return;
+    if (!target) return null;
   }
-  const result = await editor.save();
+  const result = await editor.save(target ?? undefined);
   if (result) toast.success(t("editor.saved"), result.path);
+  return result?.path ?? null;
 }
 
 function seek(ms: number): void {
-  editor.setCurrent(ms);
-  if (video.value) video.value.currentTime = ms / 1000;
+  const target = Math.max(0, Math.min(ms, editor.durationMs || ms));
+  editor.setCurrent(target);
+  if (video.value) video.value.currentTime = target / 1000;
 }
 
 function togglePlay(): void {
@@ -182,6 +288,39 @@ function togglePlay(): void {
   if (!el) return;
   if (el.paused) void el.play();
   else el.pause();
+}
+
+function onScrub(event: Event): void {
+  seek(Number((event.target as HTMLInputElement).value));
+}
+
+function onTimeUpdate(event: Event): void {
+  const el = event.target as HTMLVideoElement;
+  editor.setCurrent(el.currentTime * 1000);
+}
+
+function applyVolume(): void {
+  if (!video.value) return;
+  video.value.volume = Math.min(1, Math.max(0, volume.value));
+  video.value.muted = muted.value;
+  video.value.playbackRate = playbackRate.value;
+}
+
+function onVolume(event: Event): void {
+  volume.value = Number((event.target as HTMLInputElement).value);
+  if (volume.value > 0) muted.value = false;
+  applyVolume();
+}
+
+function toggleMute(): void {
+  muted.value = !muted.value;
+  applyVolume();
+}
+
+function toggleFullscreen(): void {
+  if (!video.value) return;
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else void video.value.requestFullscreen?.();
 }
 
 function commitTime(cue: EditorCue, edge: "start" | "end", event: Event): void {
@@ -239,29 +378,27 @@ async function openInPlayer(): Promise<void> {
   }
 }
 
-function onVideoError(): void {
+async function onVideoError(): Promise<void> {
   if (previewTried.value || !editor.videoPath) return;
   previewTried.value = true;
   videoError.value = t("editor.preparingPreview");
-  void (async () => {
-    const preview = await editor.preparePreview(true);
-    if (!preview) {
-      videoError.value = editor.error || t("editor.videoUnsupported");
-      return;
-    }
-    videoSrc.value = isTauri() ? convertFileSrc(preview) : preview;
-    videoError.value = null;
-    await nextTick();
-    video.value?.load();
-  })();
+  const preview = await editor.preparePreview(true);
+  if (!preview) {
+    videoError.value = editor.error || t("editor.videoUnsupported");
+    return;
+  }
+  videoSrc.value = isTauri() ? convertFileSrc(preview) : preview;
+  videoError.value = null;
+  await nextTick();
+  video.value?.load();
 }
 
 function onMetadata(): void {
   if (!video.value) return;
   if (Number.isFinite(video.value.duration)) {
     editor.durationMs = Math.max(editor.durationMs, video.value.duration * 1000);
-    if (editor.zoom > editor.maxZoom) editor.fitZoom();
   }
+  applyVolume();
 }
 
 function updateClock(): void {
@@ -281,33 +418,252 @@ function onPause(): void {
 }
 
 function bindVideo(): void {
-  // The listeners live in the template; this just normalises the clock after
-  // a source swap.
-  if (video.value) editor.setCurrent(video.value.currentTime * 1000);
+  if (video.value) {
+    editor.setCurrent(video.value.currentTime * 1000);
+    applyVolume();
+  }
 }
 
 async function extractTrack(stream: EditorStream): Promise<void> {
   if (!editor.videoPath) return;
+  subtitleLoading.value = true;
   try {
     const path = await apiInvoke<string>("editor_extract_subtitle", {
       video: editor.videoPath,
       streamIndex: stream.index,
     });
     await editor.openSubtitle(path);
+    selectedSubtitle.value = "file";
     toast.success(t("editor.extracted"), path);
   } catch (e) {
+    selectedSubtitle.value = editor.subtitlePath ? "file" : "none";
     toast.error(t("editor.extractFailed"), e instanceof Error ? e.message : String(e));
+  } finally {
+    subtitleLoading.value = false;
   }
 }
 
-async function chooseAudio(ordinal: number): Promise<void> {
-  audioTrack.value = ordinal;
-  await editor.loadWaveform(undefined, ordinal);
+async function onSubtitleChoice(event: Event): Promise<void> {
+  const value = (event.target as HTMLSelectElement).value;
+  if (value === "none") {
+    editor.clearSubtitles();
+    selectedSubtitle.value = "none";
+    return;
+  }
+  if (value === "file") return;
+  const stream = subtitleStreams.value.find((entry) => `stream:${entry.index}` === value);
+  if (stream) await extractTrack(stream);
 }
 
-function goLegacy(view: "translate" | "transcribe"): void {
-  toast.info(t("editor.legacyPage"));
-  app.navigate(view);
+async function chooseAudio(value: number | null): Promise<void> {
+  audioTrack.value = value;
+  await editor.loadWaveform(undefined, value ?? undefined);
+}
+
+function onAudioChoice(event: Event): void {
+  const raw = (event.target as HTMLSelectElement).value;
+  void chooseAudio(raw === "" ? null : Number(raw));
+}
+
+function openPanel(menu: "subtitles" | "audio" | "view"): void {
+  openMenu.value = openMenu.value === menu ? null : menu;
+}
+
+function openTranslate(): void {
+  openMenu.value = null;
+  modal.value = "translate";
+}
+
+function openTranscribe(): void {
+  openMenu.value = null;
+  modal.value = "transcribe";
+}
+
+function closeModal(): void {
+  if (cleanBusy.value || syncBusy.value) return;
+  modal.value = null;
+  syncResult.value = null;
+  syncError.value = null;
+}
+
+function addChapter(): void {
+  editor.addChapter(editor.currentMs);
+}
+
+function startRightResize(event: PointerEvent): void {
+  rightDragging = true;
+  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+}
+
+function moveRightResize(event: PointerEvent): void {
+  if (!rightDragging || !workspace.value) return;
+  const rect = workspace.value.getBoundingClientRect();
+  const pct = ((rect.right - event.clientX) / rect.width) * 100;
+  rightWidth.value = Math.max(25, Math.min(55, Math.round(pct)));
+}
+
+function endRightResize(event: PointerEvent): void {
+  rightDragging = false;
+  const el = event.currentTarget as HTMLElement;
+  if (el.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
+}
+
+function startTableResize(event: PointerEvent): void {
+  tableDragging = true;
+  tableStartY = event.clientY;
+  tableStartHeight = tableHeight.value;
+  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+}
+
+function moveTableResize(event: PointerEvent): void {
+  if (!tableDragging) return;
+  tableHeight.value = Math.max(170, Math.min(620, tableStartHeight + event.clientY - tableStartY));
+}
+
+function endTableResize(event: PointerEvent): void {
+  tableDragging = false;
+  const el = event.currentTarget as HTMLElement;
+  if (el.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
+}
+
+function openSync(): void {
+  openMenu.value = null;
+  modal.value = "sync";
+  syncResult.value = null;
+  syncError.value = null;
+  void nextTick(runSync);
+}
+
+async function openClean(): Promise<void> {
+  openMenu.value = null;
+  modal.value = "clean";
+  cleanHits.value = [];
+  cleanBusy.value = true;
+  try {
+    const hits = await apiInvoke<
+      Array<{ index: number; startMs: number; endMs: number; text: string; rule: string }>
+    >("editor_clean_preview", {
+      cues: editor.cues.map((cue) => ({
+        startMs: cue.startMs,
+        endMs: cue.endMs,
+        text: cue.text,
+        comment: cue.comment,
+      })),
+    });
+    cleanHits.value = hits.map((hit) => ({
+      ...hit,
+      selected: true,
+      replacement: hit.text,
+    }));
+  } catch (e) {
+    toast.error(t("editor.cleanFailed"), e instanceof Error ? e.message : String(e));
+    modal.value = null;
+  } finally {
+    cleanBusy.value = false;
+  }
+}
+
+function selectAllClean(value: boolean): void {
+  cleanHits.value.forEach((hit) => (hit.selected = value));
+}
+
+function applyClean(): void {
+  const selected = cleanHits.value
+    .filter((hit) => hit.selected)
+    .sort((a, b) => b.index - a.index);
+  for (const hit of selected) {
+    const cue = editor.cues[hit.index];
+    if (!cue) continue;
+    const replacement = hit.replacement.trim();
+    if (replacement) editor.editCue(cue.id, { text: replacement });
+    else editor.deleteCue(cue.id);
+  }
+  if (selected.length) toast.success(t("editor.cleanApplied"), String(selected.length));
+  cleanHits.value = [];
+  modal.value = null;
+}
+
+async function runSync(): Promise<void> {
+  if (!editor.videoPath) {
+    syncError.value = t("editor.syncNeedsFile");
+    return;
+  }
+  if (editor.dirty || !editor.subtitlePath) {
+    const saved = await saveCurrent(false);
+    if (!saved) {
+      syncError.value = t("editor.syncNeedsFile");
+      return;
+    }
+  }
+  syncBusy.value = true;
+  syncError.value = null;
+  syncResult.value = null;
+  try {
+    syncResult.value = await apiInvoke<SyncCheckResponse>("check_subtitle_sync", {
+      request: {
+        subtitle: editor.subtitlePath,
+        video: editor.videoPath,
+        deep: true,
+        model: null,
+      },
+    });
+  } catch (e) {
+    syncError.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    syncBusy.value = false;
+  }
+}
+
+function syncShift(): number | null {
+  return (
+    syncResult.value?.deep?.suggested_shift_ms ??
+    syncResult.value?.check.suggested_shift_ms ??
+    null
+  );
+}
+
+function syncFps(): { from: number; to: number } | null {
+  return (
+    syncResult.value?.deep?.suggested_fix ??
+    syncResult.value?.check.suggested_fix ??
+    null
+  );
+}
+
+function applySync(): void {
+  const fps = syncFps();
+  const shift = syncShift();
+  if (fps) editor.retime(fps.from, fps.to);
+  if (shift) editor.offset(shift);
+  toast.success(t("editor.syncApplied"));
+  modal.value = null;
+  syncResult.value = null;
+}
+
+async function muxSubtitle(): Promise<void> {
+  if (!editor.videoPath || !editor.cues.length) return;
+  if (editor.dirty || !editor.subtitlePath) {
+    const saved = await saveCurrent(false);
+    if (!saved) return;
+  }
+  const defaultOutput = editor.videoPath.replace(/\.[^.]+$/, ".muxed.mkv");
+  const output = await saveDialog({
+    title: t("editor.mux"),
+    defaultPath: defaultOutput,
+    filters: [{ name: "MKV", extensions: ["mkv"] }],
+  });
+  if (!output) return;
+  try {
+    await apiInvoke<string>("merge_subtitle_into_video", {
+      videoPath: editor.videoPath,
+      subtitlePath: editor.subtitlePath,
+      outputPath: output,
+      language: null,
+    });
+    toast.info(t("editor.muxStarted"), output);
+  } catch (e) {
+    toast.error(t("editor.muxFailed"), e instanceof Error ? e.message : String(e));
+  }
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -322,10 +678,17 @@ function onKeydown(event: KeyboardEvent): void {
     void saveCurrent();
     return;
   }
-  if (typing) return;
+  if (event.key === "Escape" && modal.value && !cleanBusy.value && !syncBusy.value) {
+    closeModal();
+    return;
+  }
+  if (typing || modal.value) return;
   if (event.code === "Space") {
     event.preventDefault();
     togglePlay();
+  } else if (event.key.toLowerCase() === "t" && !event.ctrlKey && !event.metaKey) {
+    event.preventDefault();
+    showOverlay.value = !showOverlay.value;
   } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
     event.preventDefault();
     if (event.shiftKey) editor.redo();
@@ -345,16 +708,60 @@ function onKeydown(event: KeyboardEvent): void {
   }
 }
 
-onMounted(() => {
+function loadUiState(): void {
+  try {
+    const raw = localStorage.getItem("subforge.editor.ui");
+    if (!raw) return;
+    const state = JSON.parse(raw) as {
+      rightWidth?: number;
+      tableHeight?: number;
+      panels?: Partial<typeof panels>;
+    };
+    if (typeof state.rightWidth === "number") rightWidth.value = Math.max(25, Math.min(55, state.rightWidth));
+    if (typeof state.tableHeight === "number") tableHeight.value = Math.max(170, Math.min(620, state.tableHeight));
+    if (state.panels) Object.assign(panels, state.panels);
+  } catch {
+    // A corrupt preference must never block the editor.
+  }
+}
+
+function saveUiState(): void {
+  try {
+    localStorage.setItem(
+      "subforge.editor.ui",
+      JSON.stringify({ rightWidth: rightWidth.value, tableHeight: tableHeight.value, panels })
+    );
+  } catch {
+    // Storage is optional.
+  }
+}
+
+onMounted(async () => {
+  loadUiState();
   window.addEventListener("keydown", onKeydown);
   window.addEventListener("beforeunload", beforeUnload);
+  if (editor.videoPath) {
+    videoSrc.value = isTauri()
+      ? convertFileSrc(editor.previewPath || editor.videoPath)
+      : editor.videoPath;
+    selectedSubtitle.value = editor.subtitlePath ? "file" : "none";
+    audioTrack.value = audioStreams.value.length ? 0 : null;
+    await nextTick();
+    video.value?.load();
+    if (video.value && editor.currentMs > 0) video.value.currentTime = editor.currentMs / 1000;
+    bindVideo();
+  }
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
   window.removeEventListener("beforeunload", beforeUnload);
   cancelAnimationFrame(raf);
+  saveUiState();
 });
+
+watch([volume, muted, playbackRate], applyVolume);
+watch([rightWidth, tableHeight, panels], saveUiState, { deep: true });
 </script>
 
 <template>
@@ -365,7 +772,7 @@ onBeforeUnmount(() => {
 
     <template v-else>
       <!-- Compact toolbar -->
-      <div class="flex flex-wrap items-center gap-1.5 border-b border-border bg-bg-secondary px-3 py-2">
+      <div class="relative z-40 flex flex-wrap items-center gap-1.5 border-b border-border bg-bg-secondary px-3 py-2">
         <button class="editor-tool" :title="t('editor.openVideo')" @click="openVideo">
           <Video class="h-4 w-4" />
           <span class="hidden sm:inline">{{ t("editor.openVideo") }}</span>
@@ -384,15 +791,11 @@ onBeforeUnmount(() => {
           <span class="hidden sm:inline">{{ t("editor.save") }}</span>
         </button>
         <span class="mx-1 h-5 w-px bg-border" />
-        <button class="editor-tool" :disabled="!editor.canUndo" @click="editor.undo">
+        <button class="editor-tool" :disabled="!editor.canUndo" :title="t('editor.undo')" @click="editor.undo">
           <Undo2 class="h-4 w-4" />
         </button>
-        <button class="editor-tool" :disabled="!editor.canRedo" @click="editor.redo">
+        <button class="editor-tool" :disabled="!editor.canRedo" :title="t('editor.redo')" @click="editor.redo">
           <Redo2 class="h-4 w-4" />
-        </button>
-        <button class="editor-tool" :disabled="!video" @click="togglePlay">
-          <Pause v-if="video && !video.paused" class="h-4 w-4" />
-          <Play v-else class="h-4 w-4" />
         </button>
         <span class="mx-1 h-5 w-px bg-border" />
         <button class="editor-tool" :disabled="!editor.videoPath && !editor.cues.length" @click="addCue">
@@ -410,17 +813,68 @@ onBeforeUnmount(() => {
           <Scissors class="h-3.5 w-3.5 rotate-180" />
           <span class="hidden md:inline">{{ t("editor.endAtPlayhead") }}</span>
         </button>
+
         <div class="ms-auto flex items-center gap-1.5">
-          <button class="editor-tool" :title="t('editor.translate')" @click="goLegacy('translate')">
-            <Languages class="h-4 w-4" />
-            <span class="hidden lg:inline">{{ t("editor.translate") }}</span>
-          </button>
-          <button class="editor-tool" :title="t('editor.transcribe')" @click="goLegacy('transcribe')">
-            <Mic class="h-4 w-4" />
-            <span class="hidden lg:inline">{{ t("editor.transcribe") }}</span>
+          <!-- Subtitles tools -->
+          <div class="relative">
+            <button class="editor-tool" :class="{ 'bg-bg-hover text-text-primary': openMenu === 'subtitles' }" @click.stop="openPanel('subtitles')">
+              <FileText class="h-4 w-4" />
+              {{ t("editor.subtitlesMenu") }}
+              <ChevronDown class="h-3 w-3" />
+            </button>
+            <div v-if="openMenu === 'subtitles'" class="editor-menu end-0 top-full mt-1 w-56">
+              <button class="editor-menu-item" @click="openSync">
+                <Wand2 class="h-4 w-4" />
+                <span><b>{{ t("editor.autoSync") }}</b><small>{{ t("editor.autoSyncHint") }}</small></span>
+              </button>
+              <button class="editor-menu-item" @click="openClean">
+                <Check class="h-4 w-4" />
+                <span><b>{{ t("editor.clean") }}</b><small>{{ t("editor.cleanHint") }}</small></span>
+              </button>
+              <button class="editor-menu-item" @click="openTranslate">
+                <Languages class="h-4 w-4" />
+                <span><b>{{ t("editor.translate") }}</b><small>{{ t("editor.translateHint") }}</small></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Audio tools -->
+          <div class="relative">
+            <button class="editor-tool" :class="{ 'bg-bg-hover text-text-primary': openMenu === 'audio' }" @click.stop="openPanel('audio')">
+              <Mic class="h-4 w-4" />
+              {{ t("editor.audioMenu") }}
+              <ChevronDown class="h-3 w-3" />
+            </button>
+            <div v-if="openMenu === 'audio'" class="editor-menu end-0 top-full mt-1 w-60">
+              <button class="editor-menu-item" @click="openTranscribe">
+                <Mic class="h-4 w-4" />
+                <span><b>{{ t("editor.speechToText") }}</b><small>{{ t("editor.speechToTextHint") }}</small></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- View tools -->
+          <div class="relative">
+            <button class="editor-tool" :class="{ 'bg-bg-hover text-text-primary': openMenu === 'view' }" @click.stop="openPanel('view')">
+              <Settings2 class="h-4 w-4" />
+              {{ t("editor.viewMenu") }}
+              <ChevronDown class="h-3 w-3" />
+            </button>
+            <div v-if="openMenu === 'view'" class="editor-menu end-0 top-full mt-1 w-52">
+              <label class="editor-menu-check"><input v-model="panels.waveform" type="checkbox" /> {{ t("editor.panelWaveform") }}</label>
+              <label class="editor-menu-check"><input v-model="panels.sync" type="checkbox" /> {{ t("editor.panelSync") }}</label>
+              <label class="editor-menu-check"><input v-model="panels.media" type="checkbox" /> {{ t("editor.panelMedia") }}</label>
+              <label class="editor-menu-check"><input v-model="panels.chapters" type="checkbox" /> {{ t("editor.panelChapters") }}</label>
+            </div>
+          </div>
+
+          <button class="editor-tool" :disabled="!editor.videoPath || !editor.cues.length" :title="t('editor.muxHint')" @click="muxSubtitle">
+            <Package class="h-4 w-4" />
+            <span class="hidden lg:inline">{{ t("editor.mux") }}</span>
           </button>
         </div>
       </div>
+      <div v-if="openMenu" class="fixed inset-0 z-30" @click="openMenu = null" />
 
       <div v-if="editor.error" class="flex items-center gap-2 border-b border-error/30 bg-error/10 px-4 py-2 text-xs text-error">
         <AlertTriangle class="h-4 w-4 shrink-0" />
@@ -445,9 +899,14 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-else class="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(340px,1fr)]">
+        <div
+          v-else
+          ref="workspace"
+          class="editor-workspace grid grid-cols-1 gap-3"
+          :style="{ gridTemplateColumns: `minmax(0, 1fr) 6px minmax(290px, ${rightWidth}%)` }"
+        >
           <section class="min-w-0 space-y-3">
-            <!-- Video and the in-memory subtitle overlay -->
+            <!-- Video -->
             <div class="relative overflow-hidden rounded-lg border border-border bg-black">
               <video
                 v-if="videoSrc && canRenderVideo"
@@ -455,6 +914,7 @@ onBeforeUnmount(() => {
                 :src="videoSrc"
                 class="aspect-video w-full bg-black"
                 preload="metadata"
+                @click="togglePlay"
                 @loadedmetadata="onMetadata"
                 @timeupdate="onTimeUpdate"
                 @play="onPlay"
@@ -473,10 +933,16 @@ onBeforeUnmount(() => {
               </div>
               <div
                 v-if="showOverlay && activeText"
-                class="pointer-events-none absolute inset-x-4 bottom-14 text-center text-lg font-medium leading-snug text-white [text-shadow:0_2px_4px_rgba(0,0,0,0.9)]"
-                dir="auto"
+                class="pointer-events-none absolute inset-0 flex px-6 py-6"
+                :style="overlayStyle"
               >
-                {{ activeText }}
+                <p
+                  class="subtitle-overlay whitespace-pre-line text-lg font-medium leading-snug text-white [text-shadow:0_2px_4px_rgba(0,0,0,0.9)]"
+                  dir="auto"
+                  :style="overlayTextStyle"
+                >
+                  {{ activeText }}
+                </p>
               </div>
               <div v-if="videoError" class="absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-2 bg-black/80 px-3 py-2 text-xs text-warning">
                 <span class="min-w-0 flex-1">{{ videoError }}</span>
@@ -486,33 +952,108 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
+            <!-- Logical controls live directly below the picture. -->
+            <div class="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-bg-secondary px-2 py-1.5">
+              <button class="editor-tool !h-7 !px-1.5" :title="video && !video.paused ? t('editor.pause') : t('editor.play')" @click="togglePlay">
+                <Pause v-if="video && !video.paused" class="h-4 w-4" />
+                <Play v-else class="h-4 w-4" />
+              </button>
+              <button class="editor-tool !h-7 !px-1 text-[11px]" :title="t('editor.skipBack')" @click="seek(editor.currentMs - 10000)">−10</button>
+              <span class="tabular-nums text-[11px] text-text-muted" dir="ltr">
+                {{ shortTime(editor.currentMs) }} / {{ shortTime(editor.durationMs) }}
+              </span>
+              <button class="editor-tool !h-7 !px-1 text-[11px]" :title="t('editor.skipForward')" @click="seek(editor.currentMs + 10000)">+10</button>
+              <input
+                class="editor-scrub min-w-16 flex-1"
+                type="range"
+                min="0"
+                :max="Math.max(1, editor.durationMs)"
+                :value="editor.currentMs"
+                dir="ltr"
+                @input="onScrub"
+              />
+              <button
+                class="editor-tool !h-7 !px-1.5"
+                :class="showOverlay ? 'text-accent' : 'text-text-muted'"
+                :title="t('editor.overlayHint')"
+                @click="showOverlay = !showOverlay"
+              >
+                <b>T</b>
+              </button>
+              <button class="editor-tool !h-7 !px-1.5" :title="muted ? t('editor.unmute') : t('editor.mute')" @click="toggleMute">
+                <VolumeX v-if="muted || volume === 0" class="h-4 w-4" />
+                <Volume2 v-else class="h-4 w-4" />
+              </button>
+              <input
+                class="editor-volume w-16"
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                :value="muted ? 0 : volume"
+                :title="t('editor.volume')"
+                @input="onVolume"
+              />
+              <select v-model.number="playbackRate" class="editor-select !h-7" :title="t('editor.speed')" @change="applyVolume">
+                <option :value="0.5">0.5×</option>
+                <option :value="0.75">0.75×</option>
+                <option :value="1">1×</option>
+                <option :value="1.25">1.25×</option>
+                <option :value="1.5">1.5×</option>
+                <option :value="2">2×</option>
+              </select>
+              <button class="editor-tool !h-7 !px-1.5" :title="t('editor.fullscreen')" @click="toggleFullscreen">
+                <Maximize class="h-4 w-4" />
+              </button>
+            </div>
+            <div class="flex items-center justify-between gap-2 px-1 text-[11px] text-text-muted">
               <span class="min-w-0 truncate">{{ mediaTitle || t("editor.noVideo") }}</span>
-              <label class="flex items-center gap-1.5">
-                <input v-model="showOverlay" type="checkbox" class="accent-accent" />
-                {{ t("editor.showOverlay") }}
-              </label>
-              <span class="tabular-nums" dir="ltr">{{ timeLabel(editor.currentMs) }} / {{ timeLabel(editor.durationMs) }}</span>
+              <span v-if="!canRenderVideo" class="text-warning">{{ t("editor.videoUnsafeShort") }}</span>
             </div>
 
-            <!-- Subtitle table directly under the video -->
+            <!-- Resizer between picture area and subtitle table. -->
+            <div
+              class="editor-row-resizer"
+              :title="t('editor.resizeHint')"
+              @pointerdown="startTableResize"
+              @pointermove="moveTableResize"
+              @pointerup="endTableResize"
+              @pointercancel="endTableResize"
+            />
+
+            <!-- Subtitle table -->
             <div class="overflow-hidden rounded-lg border border-border bg-bg-secondary">
-              <div class="flex items-center justify-between border-b border-border px-3 py-2">
-                <div class="min-w-0">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+                <div class="flex min-w-0 items-center gap-2">
                   <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.subtitleTable") }}</h2>
-                  <p class="mt-0.5 truncate text-[11px] text-text-muted">
-                    {{ subtitleName }} · {{ editor.cues.length }} {{ t("editor.cues") }}
-                    <span v-if="editor.dirty" class="text-warning">• {{ t("editor.unsaved") }}</span>
-                  </p>
+                  <Loader2 v-if="subtitleLoading" class="h-3.5 w-3.5 animate-spin text-text-muted" />
                 </div>
-                <div class="flex items-center gap-1">
+                <div class="flex min-w-0 items-center gap-1.5">
+                  <span class="text-[11px] text-text-muted">{{ t("editor.language") }}</span>
+                  <select
+                    v-model="selectedSubtitle"
+                    class="editor-select max-w-[230px] border-accent/50"
+                    :title="t('editor.subtitleTrackHint')"
+                    @change="onSubtitleChoice"
+                  >
+                    <option value="none">{{ t("editor.noSubtitleTrack") }}</option>
+                    <option v-if="editor.subtitlePath" value="file">{{ subtitleName }}</option>
+                    <option
+                      v-for="stream in subtitleStreams"
+                      :key="stream.index"
+                      :value="`stream:${stream.index}`"
+                    >
+                      {{ stream.language || stream.title || `#${stream.index}` }} · {{ stream.codec }}
+                    </option>
+                  </select>
+                  <span class="hidden max-w-32 truncate text-[11px] text-text-muted md:inline">{{ subtitleName }}</span>
                   <button class="editor-tool" :disabled="!editor.subtitlePath && !editor.cues.length" @click="saveCurrent(true)">
                     <Save class="h-3.5 w-3.5" />
                     <span class="hidden sm:inline">{{ t("editor.saveAs") }}</span>
                   </button>
                 </div>
               </div>
-              <div class="max-h-[360px] overflow-auto">
+              <div class="editor-table-wrap overflow-auto" :style="{ height: `${tableHeight}px` }">
                 <table class="w-full table-fixed border-collapse text-xs">
                   <thead class="sticky top-0 z-10 bg-bg-tertiary text-[11px] text-text-muted">
                     <tr>
@@ -535,35 +1076,16 @@ onBeforeUnmount(() => {
                     >
                       <td class="px-2 py-1 text-text-muted">{{ index + 1 }}</td>
                       <td class="px-1 py-1">
-                        <input
-                          class="editor-time"
-                          :value="timeLabel(cue.startMs)"
-                          dir="ltr"
-                          @click.stop
-                          @change="commitTime(cue, 'start', $event)"
-                        />
+                        <input class="editor-time" :value="timeLabel(cue.startMs)" dir="ltr" @click.stop @change="commitTime(cue, 'start', $event)" />
                       </td>
                       <td class="px-1 py-1">
-                        <input
-                          class="editor-time"
-                          :value="timeLabel(cue.endMs)"
-                          dir="ltr"
-                          @click.stop
-                          @change="commitTime(cue, 'end', $event)"
-                        />
+                        <input class="editor-time" :value="timeLabel(cue.endMs)" dir="ltr" @click.stop @change="commitTime(cue, 'end', $event)" />
                       </td>
                       <td class="px-1 py-1 text-text-muted tabular-nums" dir="ltr">
                         {{ ((cue.endMs - cue.startMs) / 1000).toFixed(2) }}
                       </td>
-                      <td class="px-2 py-1">
-                        <textarea
-                          class="editor-text"
-                          rows="2"
-                          :value="displayText(cue)"
-                          dir="auto"
-                          @click.stop
-                          @change="commitText(cue, $event)"
-                        />
+                      <td class="px-2 py-1" dir="auto">
+                        <textarea class="editor-text" rows="2" :value="displayText(cue)" dir="auto" @click.stop @change="commitText(cue, $event)" />
                       </td>
                     </tr>
                     <tr v-if="!editor.cues.length">
@@ -575,13 +1097,34 @@ onBeforeUnmount(() => {
             </div>
           </section>
 
+          <div
+            class="editor-col-resizer"
+            :title="t('editor.resizeHint')"
+            @pointerdown="startRightResize"
+            @pointermove="moveRightResize"
+            @pointerup="endRightResize"
+            @pointercancel="endRightResize"
+          />
+
           <aside class="min-w-0 space-y-3">
-            <!-- Waveform and cue lanes -->
-            <div class="rounded-lg border border-border bg-bg-secondary p-3">
-              <div class="mb-2 flex items-center justify-between gap-2">
+            <!-- Waveform -->
+            <div v-if="panels.waveform" class="rounded-lg border border-border bg-bg-secondary p-3">
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.waveform") }}</h2>
                 <div class="flex items-center gap-1">
-                  <button class="editor-tool" :title="t('editor.zoomOut')" @click="editor.zoom = Math.max(0.05, editor.zoom / 1.5)">
+                  <select
+                    v-if="audioStreams.length"
+                    class="editor-select max-w-[145px] !text-[11px]"
+                    :value="audioTrack ?? ''"
+                    :title="t('editor.audioLanguageHint')"
+                    @change="onAudioChoice"
+                  >
+                    <option value="">{{ t("editor.noAudioTrack") }}</option>
+                    <option v-for="(stream, index) in audioStreams" :key="stream.index" :value="index">
+                      {{ stream.language || stream.title || `#${stream.index}` }}
+                    </option>
+                  </select>
+                  <button class="editor-tool" :title="t('editor.zoomOut')" @click="editor.zoom = Math.max(0.1, editor.zoom / 1.5)">
                     <ZoomOut class="h-3.5 w-3.5" />
                   </button>
                   <button class="editor-tool" :title="t('editor.fit')" @click="fitZoom">{{ t("editor.fit") }}</button>
@@ -596,6 +1139,7 @@ onBeforeUnmount(() => {
                 :sample-ms="editor.waveform?.sampleMs ?? 20"
                 :duration-ms="editor.durationMs"
                 :cues="editor.cues"
+                :chapters="panels.chapters ? editor.chapters : []"
                 :current-ms="editor.currentMs"
                 :selected-id="editor.selectedId"
                 :zoom="editor.zoom"
@@ -603,13 +1147,14 @@ onBeforeUnmount(() => {
                 @update-cue="editor.editCue($event.id, { startMs: $event.startMs, endMs: $event.endMs })"
               />
               <div v-else class="p-6 text-center text-xs text-text-muted">{{ t("editor.noVideo") }}</div>
-              <p v-if="editor.waveformLoading" class="mt-2 flex items-center gap-1.5 text-[11px] text-text-muted">
+              <p class="mt-2 text-[10px] text-text-muted">{{ t("editor.waveformHint") }}</p>
+              <p v-if="editor.waveformLoading" class="mt-1 flex items-center gap-1.5 text-[11px] text-text-muted">
                 <Loader2 class="h-3 w-3 animate-spin" /> {{ t("editor.readingWaveform") }}
               </p>
             </div>
 
-            <!-- Selected cue / sync tools -->
-            <div class="rounded-lg border border-border bg-bg-secondary p-3">
+            <!-- Manual sync -->
+            <div v-if="panels.sync" class="rounded-lg border border-border bg-bg-secondary p-3">
               <h2 class="mb-2 text-sm font-semibold text-text-primary">{{ t("editor.sync") }}</h2>
               <div class="flex flex-wrap items-center gap-1.5">
                 <button class="editor-secondary" @click="nudge(-100)">−100ms</button>
@@ -622,45 +1167,141 @@ onBeforeUnmount(() => {
               <p class="mt-2 text-[11px] text-text-muted">{{ t("editor.syncHint") }}</p>
             </div>
 
-            <!-- Media facts and embedded tracks -->
-            <div v-if="editor.media.path" class="rounded-lg border border-border bg-bg-secondary p-3 text-xs text-text-secondary">
+            <!-- Chapters -->
+            <div v-if="panels.chapters" class="rounded-lg border border-border bg-bg-secondary p-3">
+              <div class="mb-2 flex items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.chapters") }}</h2>
+                <button class="editor-tool !h-7" :disabled="!editor.videoPath" @click="addChapter">
+                  <Plus class="h-3.5 w-3.5" /> {{ t("editor.addChapter") }}
+                </button>
+              </div>
+              <div v-if="editor.chapters.length" class="max-h-40 space-y-1 overflow-auto">
+                <div v-for="chapter in editor.chapters" :key="chapter.id" class="flex items-center gap-1.5">
+                  <button class="editor-time !w-16 shrink-0 text-start" dir="ltr" @click="seek(chapter.timeMs)">
+                    {{ shortTime(chapter.timeMs) }}
+                  </button>
+                  <input
+                    class="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-[11px] text-text-primary outline-none focus:border-accent"
+                    :value="chapter.title"
+                    @change="editor.renameChapter(chapter.id, ($event.target as HTMLInputElement).value)"
+                  />
+                  <button class="editor-tool !h-6 !px-1" @click="editor.removeChapter(chapter.id)">
+                    <X class="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+              <p v-else class="text-[11px] text-text-muted">{{ t("editor.noChapters") }}</p>
+            </div>
+
+            <!-- Media facts: informational only. Track selection lives above. -->
+            <div v-if="panels.media && editor.media.path" class="rounded-lg border border-border bg-bg-secondary p-3 text-xs text-text-secondary">
               <h2 class="mb-2 text-sm font-semibold text-text-primary">{{ t("editor.mediaInfo") }}</h2>
               <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
                 <dt class="text-text-muted">{{ t("editor.format") }}</dt><dd>{{ editor.media.format || "—" }}</dd>
                 <dt class="text-text-muted">{{ t("editor.videoCodec") }}</dt><dd>{{ editor.media.videoCodec || "—" }}</dd>
                 <dt class="text-text-muted">{{ t("editor.audioCodec") }}</dt><dd>{{ editor.media.audioCodec || "—" }}</dd>
+                <dt class="text-text-muted">{{ t("editor.duration") }}</dt><dd dir="ltr">{{ timeLabel(editor.durationMs) }}</dd>
+                <dt class="text-text-muted">{{ t("editor.resolution") }}</dt><dd dir="ltr">{{ editor.media.width && editor.media.height ? `${editor.media.width}×${editor.media.height}` : "—" }}</dd>
                 <dt class="text-text-muted">{{ t("editor.subtitleEncoding") }}</dt><dd>{{ encodingLabel }}</dd>
+                <dt class="text-text-muted">{{ t("editor.embeddedTracks") }}</dt><dd>{{ subtitleStreams.length }}</dd>
               </dl>
-              <div v-if="audioStreams.length > 1" class="mt-2">
-                <p class="mb-1 text-text-muted">{{ t("editor.audioTrack") }}</p>
-                <button
-                  v-for="(stream, audioIndex) in audioStreams"
-                  :key="stream.index"
-                  class="me-1 rounded border px-2 py-1 text-[11px]"
-                  :class="audioTrack === audioIndex ? 'border-accent text-accent' : 'border-border text-text-muted'"
-                  @click="chooseAudio(audioIndex)"
-                >
-                  {{ stream.language || stream.title || `#${stream.index}` }}
-                </button>
-              </div>
-              <div v-if="subtitleStreams.length" class="mt-3">
-                <p class="mb-1 text-text-muted">{{ t("editor.embeddedTracks") }}</p>
-                <button
-                  v-for="stream in subtitleStreams"
-                  :key="stream.index"
-                  class="me-1 rounded border border-border px-2 py-1 text-[11px] text-accent"
-                  @click="extractTrack(stream)"
-                >
-                  {{ stream.language || stream.title || `#${stream.index}` }} · {{ stream.codec }}
-                </button>
-              </div>
             </div>
-
-            <p class="px-1 text-[11px] leading-relaxed text-text-muted">{{ t("editor.legacyHint") }}</p>
           </aside>
         </div>
       </div>
     </template>
+
+    <!-- Modal workspace: translate, speech-to-text, clean, auto sync -->
+    <div v-if="modal" class="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-3" @click.self="closeModal">
+      <div class="flex h-[88vh] w-[min(1180px,96vw)] flex-col overflow-hidden rounded-xl border border-border bg-bg-primary shadow-2xl">
+        <header class="flex items-center justify-between border-b border-border px-4 py-2.5">
+          <h2 class="text-sm font-semibold text-text-primary">
+            <template v-if="modal === 'translate'">{{ t("editor.translate") }}</template>
+            <template v-else-if="modal === 'transcribe'">{{ t("editor.speechToText") }}</template>
+            <template v-else-if="modal === 'clean'">{{ t("editor.cleanTitle") }}</template>
+            <template v-else>{{ t("editor.autoSync") }}</template>
+          </h2>
+          <button class="editor-tool" :disabled="cleanBusy || syncBusy" @click="closeModal">
+            <X class="h-4 w-4" />
+          </button>
+        </header>
+        <div class="min-h-0 flex-1 overflow-hidden">
+          <TranslateView v-if="modal === 'translate'" />
+          <TranscribeView v-else-if="modal === 'transcribe'" />
+
+          <div v-else-if="modal === 'clean'" class="flex h-full flex-col overflow-hidden p-3">
+            <p class="mb-2 text-xs text-text-muted">{{ t("editor.cleanHint") }}</p>
+            <div class="mb-2 flex flex-wrap items-center gap-2">
+              <button class="editor-secondary" @click="selectAllClean(true)">{{ t("editor.selectAll") }}</button>
+              <button class="editor-secondary" @click="selectAllClean(false)">{{ t("editor.clearSelection") }}</button>
+              <span class="text-[11px] text-text-muted">{{ cleanHits.filter((h) => h.selected).length }} / {{ cleanHits.length }}</span>
+            </div>
+            <div class="min-h-0 flex-1 overflow-auto rounded border border-border">
+              <table class="w-full table-fixed text-xs">
+                <thead class="sticky top-0 bg-bg-tertiary text-[11px] text-text-muted">
+                  <tr>
+                    <th class="w-8 px-2 py-1"> </th>
+                    <th class="w-28 px-1 py-1 text-start">{{ t("editor.start") }}</th>
+                    <th class="w-1/3 px-2 py-1 text-start">{{ t("editor.originalText") }}</th>
+                    <th class="px-2 py-1 text-start">{{ t("editor.replacement") }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="hit in cleanHits" :key="`${hit.index}-${hit.rule}`" class="border-t border-border/60 align-top">
+                    <td class="px-2 py-1"><input v-model="hit.selected" type="checkbox" /></td>
+                    <td class="px-1 py-1 text-text-muted" dir="ltr">{{ timeLabel(hit.startMs) }}</td>
+                    <td class="px-2 py-1" dir="auto">{{ hit.text }}</td>
+                    <td class="px-2 py-1">
+                      <input v-model="hit.replacement" class="w-full rounded border border-border bg-bg-primary px-2 py-1 text-xs" dir="auto" />
+                    </td>
+                  </tr>
+                  <tr v-if="cleanBusy">
+                    <td colspan="4" class="px-3 py-8 text-center text-text-muted"><Loader2 class="mx-auto h-4 w-4 animate-spin" /></td>
+                  </tr>
+                  <tr v-else-if="!cleanHits.length">
+                    <td colspan="4" class="px-3 py-8 text-center text-text-muted">{{ t("editor.cleanEmpty") }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="mt-2 text-[11px] text-text-muted">{{ t("editor.cleanReplaceHint") }}</p>
+            <div class="mt-2 flex justify-end gap-2">
+              <button class="editor-secondary" @click="closeModal">{{ t("editor.cancel") }}</button>
+              <button class="editor-primary" :disabled="cleanBusy" @click="applyClean">{{ t("editor.confirm") }}</button>
+            </div>
+          </div>
+
+          <div v-else-if="modal === 'sync'" class="flex h-full flex-col gap-3 overflow-auto p-4 text-xs">
+            <p class="text-text-muted">{{ t("editor.autoSyncHint") }}</p>
+            <p class="text-[11px] text-text-muted">{{ t("editor.autoSyncSaveHint") }}</p>
+            <div v-if="syncBusy" class="flex items-center gap-2 rounded border border-border bg-bg-secondary p-3">
+              <Loader2 class="h-4 w-4 animate-spin text-accent" />
+              <span>{{ t("editor.syncRunning") }}</span>
+            </div>
+            <div v-if="syncError" class="rounded border border-warning/40 bg-warning/10 p-3 text-warning">
+              {{ syncError }}
+            </div>
+            <div v-if="syncResult" class="space-y-2 rounded border border-border bg-bg-secondary p-3">
+              <div class="flex flex-wrap gap-3">
+                <span>{{ t("editor.verdict") }}: <b>{{ syncResult.deep?.verdict ?? syncResult.check.verdict }}</b></span>
+                <span v-if="syncShift() !== null">{{ t("editor.suggestedShift") }}: <b dir="ltr">{{ syncShift() }} ms</b></span>
+                <span v-if="syncFps()">{{ t("editor.suggestedFps") }}: <b dir="ltr">{{ syncFps()?.from }} → {{ syncFps()?.to }}</b></span>
+                <span v-if="syncResult.deep">{{ t("editor.matches") }}: {{ syncResult.deep.matches.length }}</span>
+              </div>
+              <p v-if="syncResult.deep" class="text-[11px] text-text-muted">{{ syncResult.deep.reason }}</p>
+              <ul v-if="syncResult.check.issues.length" class="list-disc ps-4 text-[11px] text-text-muted">
+                <li v-for="issue in syncResult.check.issues.slice(0, 6)" :key="issue.kind">{{ issue.message }}</li>
+              </ul>
+            </div>
+            <div class="mt-auto flex flex-wrap justify-end gap-2">
+              <button class="editor-secondary" :disabled="syncBusy" @click="closeModal">{{ t("editor.cancel") }}</button>
+              <button class="editor-primary" :disabled="syncBusy" @click="runSync">{{ t("editor.runSync") }}</button>
+              <button class="editor-primary" :disabled="syncBusy || (!syncShift() && !syncFps())" @click="applySync">{{ t("editor.applySync") }}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -671,7 +1312,7 @@ onBeforeUnmount(() => {
   @apply inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:pointer-events-none disabled:opacity-40;
 }
 .editor-primary {
-  @apply inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90;
+  @apply inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40;
 }
 .editor-secondary {
   @apply inline-flex items-center rounded-md border border-border px-2 py-1 text-[11px] text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary;
@@ -682,5 +1323,52 @@ onBeforeUnmount(() => {
 }
 .editor-text {
   @apply w-full resize-y rounded border border-transparent bg-transparent px-1 py-0.5 text-xs text-text-primary outline-none focus:border-accent focus:bg-bg-primary;
+  unicode-bidi: plaintext;
+}
+.editor-menu {
+  @apply absolute z-50 rounded-lg border border-border bg-bg-secondary p-1 shadow-xl;
+}
+.editor-menu-item {
+  @apply flex w-full items-start gap-2 rounded-md px-2 py-2 text-start text-xs text-text-secondary hover:bg-bg-hover hover:text-text-primary;
+}
+.editor-menu-item span {
+  @apply flex min-w-0 flex-col gap-0.5;
+}
+.editor-menu-item b {
+  @apply font-medium text-text-primary;
+}
+.editor-menu-item small {
+  @apply text-[10px] leading-snug text-text-muted;
+}
+.editor-menu-check {
+  @apply flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs text-text-secondary hover:bg-bg-hover;
+}
+.editor-select {
+  @apply h-7 max-w-full rounded border border-border bg-bg-primary px-1.5 text-[11px] text-text-primary outline-none focus:border-accent;
+}
+.editor-scrub,
+.editor-volume {
+  @apply h-1.5 cursor-pointer accent-accent;
+}
+.subtitle-overlay {
+  unicode-bidi: plaintext;
+  text-wrap: balance;
+}
+.editor-workspace {
+  align-items: start;
+}
+.editor-col-resizer {
+  @apply mx-0.5 h-full min-h-[420px] cursor-col-resize rounded-full bg-border/40 transition-colors hover:bg-accent/60;
+}
+.editor-row-resizer {
+  @apply h-1.5 cursor-row-resize rounded-full bg-border/40 transition-colors hover:bg-accent/60;
+}
+@media (max-width: 900px) {
+  .editor-workspace {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .editor-col-resizer {
+    display: none;
+  }
 }
 </style>

@@ -43,6 +43,12 @@ export interface EditorSubtitleResponse {
   warnings: string[];
 }
 
+export interface EditorChapter {
+  id: string;
+  timeMs: number;
+  title: string;
+}
+
 export interface EditorWaveform {
   sampleMs: number;
   peaks: number[];
@@ -95,13 +101,11 @@ export const useEditorStore = defineStore("editor", () => {
   const selectedId = ref<string | null>(null);
   const currentMs = ref(0);
   const durationMs = ref(0);
-  const zoom = ref(40);
-  const maxZoom = computed(() => {
-    const seconds = durationMs.value / 1000;
-    if (!seconds) return 200;
-    return Math.max(0.05, Math.min(200, 16_000 / seconds));
-  });
+  const zoom = ref(45);
+  const maxZoom = computed(() => 200);
+  const previewPath = ref<string | null>(null);
   const waveform = ref<EditorWaveform | null>(null);
+  const chapters = ref<EditorChapter[]>([]);
   const waveformLoading = ref(false);
   const loading = ref(false);
   const error = ref<string | null>(null);
@@ -144,12 +148,18 @@ export const useEditorStore = defineStore("editor", () => {
   async function openVideo(path: string): Promise<void> {
     loading.value = true;
     error.value = null;
+    const previousVideo = videoPath.value;
     try {
       const info = await apiInvoke<EditorMedia>("editor_probe", { path });
       videoPath.value = info.path;
       media.value = info;
       durationMs.value = info.durationMs;
-      fitZoom();
+      zoom.value = info.durationMs > 45_000 ? 45 : Math.max(0.1, Math.min(200, 900 / Math.max(1, info.durationMs / 1000)));
+      previewPath.value = null;
+      if (previousVideo && previousVideo !== info.path) {
+        clearSubtitles();
+        chapters.value = [];
+      }
       // A sidecar subtitle is the common case; do not overwrite one already open.
       if (!subtitlePath.value) {
         try {
@@ -252,6 +262,7 @@ export const useEditorStore = defineStore("editor", () => {
         "editor_prepare_preview",
         { path: videoPath.value, force }
       );
+      previewPath.value = result.path;
       return result.path;
     } catch (e) {
       fail(e);
@@ -259,6 +270,43 @@ export const useEditorStore = defineStore("editor", () => {
     } finally {
       loading.value = false;
     }
+  }
+
+  function clearSubtitles(): void {
+    subtitlePath.value = null;
+    cues.value = [];
+    selectedId.value = null;
+    savedJson.value = "[]";
+    undoStack.value = [];
+    redoStack.value = [];
+  }
+
+  function addChapter(timeMs = currentMs.value): void {
+    chapters.value.push({
+      id: `chapter-${nextId++}`,
+      timeMs: Math.max(0, Math.round(timeMs)),
+      title: `Chapter ${chapters.value.length + 1}`,
+    });
+    chapters.value.sort((a, b) => a.timeMs - b.timeMs);
+  }
+
+  function removeChapter(id: string): void {
+    chapters.value = chapters.value.filter((chapter) => chapter.id !== id);
+  }
+
+  function renameChapter(id: string, title: string): void {
+    const chapter = chapters.value.find((entry) => entry.id === id);
+    if (chapter) chapter.title = title;
+  }
+
+  function retime(fromFps: number, toFps: number): void {
+    if (!(fromFps > 0) || !(toFps > 0)) return;
+    pushHistory();
+    const scale = fromFps / toFps;
+    cues.value.forEach((cue) => {
+      cue.startMs = Math.max(0, Math.round(cue.startMs * scale));
+      cue.endMs = Math.max(cue.startMs, Math.round(cue.endMs * scale));
+    });
   }
 
   function select(id: string | null): void {
@@ -272,10 +320,10 @@ export const useEditorStore = defineStore("editor", () => {
   function fitZoom(): void {
     const seconds = durationMs.value / 1000;
     if (!seconds) {
-      zoom.value = 40;
+      zoom.value = 30;
       return;
     }
-    zoom.value = Math.max(0.05, Math.min(maxZoom.value, 900 / seconds));
+    zoom.value = Math.max(0.1, Math.min(maxZoom.value, 900 / seconds));
   }
 
   function editCue(
@@ -363,6 +411,8 @@ export const useEditorStore = defineStore("editor", () => {
     currentMs.value = 0;
     durationMs.value = 0;
     waveform.value = null;
+    previewPath.value = null;
+    chapters.value = [];
     savedJson.value = "[]";
     undoStack.value = [];
     redoStack.value = [];
@@ -379,8 +429,10 @@ export const useEditorStore = defineStore("editor", () => {
     selectedId,
     currentMs,
     durationMs,
+    chapters,
     zoom,
     maxZoom,
+    previewPath,
     waveform,
     waveformLoading,
     loading,
@@ -392,6 +444,7 @@ export const useEditorStore = defineStore("editor", () => {
     activeCue,
     openVideo,
     openSubtitle,
+    clearSubtitles,
     save,
     loadWaveform,
     preparePreview,
@@ -402,7 +455,11 @@ export const useEditorStore = defineStore("editor", () => {
     addCue,
     deleteCue,
     offset,
+    retime,
     setCueFromPlayhead,
+    addChapter,
+    removeChapter,
+    renameChapter,
     undo,
     redo,
     resetDocument,

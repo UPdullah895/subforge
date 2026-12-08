@@ -68,6 +68,31 @@ describe("editor store", () => {
     expect(store.cues).toHaveLength(1);
   });
 
+  it("retimes cues for a frame-rate correction and can clear the document", () => {
+    const store = useEditorStore();
+    store.cues = [
+      { id: "a", sourceIndex: 0, startMs: 1000, endMs: 2000, text: "a", comment: false },
+    ];
+    store.retime(25, 23.976);
+    expect(store.cues[0].startMs).toBe(1043);
+    expect(store.cues[0].endMs).toBe(2085);
+    store.clearSubtitles();
+    expect(store.cues).toHaveLength(0);
+    expect(store.subtitlePath).toBeNull();
+  });
+
+  it("adds, renames and removes chapters", () => {
+    const store = useEditorStore();
+    store.setCurrent(12_000);
+    store.addChapter();
+    expect(store.chapters).toHaveLength(1);
+    expect(store.chapters[0].timeMs).toBe(12_000);
+    store.renameChapter(store.chapters[0].id, "Intro");
+    expect(store.chapters[0].title).toBe("Intro");
+    store.removeChapter(store.chapters[0].id);
+    expect(store.chapters).toHaveLength(0);
+  });
+
   it("saves ordered cues and clears dirty", async () => {
     const store = useEditorStore();
     store.subtitlePath = "/tmp/movie.ar.srt";

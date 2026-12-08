@@ -137,6 +137,7 @@ pub fn run() {
             update_cmds::update_support,
             editor::editor_probe,
             editor::editor_prepare_preview,
+            editor::editor_clean_preview,
             editor::editor_waveform,
             editor::editor_load_subtitle,
             editor::editor_save_subtitle,
