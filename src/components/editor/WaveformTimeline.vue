@@ -321,6 +321,7 @@ onUnmounted(() => {
 watch(
   () => [props.cues, props.chapters, props.selectedId, props.currentMs, props.zoom, props.durationMs],
   () => {
+    viewStart.value = clampView(viewStart.value);
     revealPlayhead();
     draw();
   },

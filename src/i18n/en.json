@@ -788,6 +788,7 @@
     "language": "Language",
     "subtitleTrack": "Subtitle track",
     "skipBack": "Back 10 seconds",
-    "skipForward": "Forward 10 seconds"
+    "skipForward": "Forward 10 seconds",
+    "deepUnavailable": "Deep speech analysis is unavailable; showing the quick structural check."
   }
 }

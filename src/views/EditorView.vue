@@ -608,7 +608,22 @@ async function runSync(): Promise<void> {
       },
     });
   } catch (e) {
-    syncError.value = e instanceof Error ? e.message : String(e);
+    // A missing Whisper model should not make Auto Sync useless: the shallow
+    // check can still spot duration and frame-rate problems.
+    const message = e instanceof Error ? e.message : String(e);
+    try {
+      syncResult.value = await apiInvoke<SyncCheckResponse>("check_subtitle_sync", {
+        request: {
+          subtitle: editor.subtitlePath,
+          video: editor.videoPath,
+          deep: false,
+          model: null,
+        },
+      });
+      syncError.value = `${t("editor.deepUnavailable")} ${message}`;
+    } catch (inner) {
+      syncError.value = inner instanceof Error ? inner.message : String(inner);
+    }
   } finally {
     syncBusy.value = false;
   }
