@@ -129,6 +129,7 @@ export const useTranslateStore = defineStore("translate", () => {
   const libreLanguages = ref<LibreLanguage[]>([]);
   const sourceLang = ref("en");
   const targetLang = ref("ar");
+  const glossaryPath = ref<string | null>(null);
   // Persisted via appStore.config (see hydrate/persist watchers below), not
   // held only for the session anymore — previously these reset every restart.
   const deeplKey = ref("");
@@ -328,6 +329,7 @@ export const useTranslateStore = defineStore("translate", () => {
       source_lang: sourceLang.value,
       target_lang: targetLang.value,
     };
+    if (glossaryPath.value) options.glossary = glossaryPath.value;
 
     if (selectedEngine.value === "ollama") {
       options.host = ollamaHost.value;
@@ -377,6 +379,7 @@ export const useTranslateStore = defineStore("translate", () => {
     libreLanguages,
     sourceLang,
     targetLang,
+    glossaryPath,
     deeplKey,
     deeplPro,
     openaiKey,

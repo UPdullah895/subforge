@@ -2,6 +2,7 @@ pub mod commands;
 pub mod config;
 pub mod credentials;
 pub mod editor;
+pub mod glossary;
 pub mod jobs;
 pub mod secrets;
 pub mod self_test;
@@ -143,6 +144,8 @@ pub fn run() {
             editor::editor_save_subtitle,
             editor::editor_extract_subtitle,
             editor::editor_find_sidecar,
+            glossary::glossary_read,
+            glossary::glossary_write,
             stats::home_stats,
             stats::reset_home_stats,
             jobs_cmds::cancel_job,

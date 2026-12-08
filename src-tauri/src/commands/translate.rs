@@ -97,6 +97,8 @@ pub struct TranslateRequest {
     pub host: Option<String>,
     pub model: Option<String>,
     pub api_key: Option<String>,
+    /// Optional TSV/CSV glossary applied to every translated line before it is written.
+    pub glossary: Option<String>,
 }
 
 #[tauri::command]
@@ -128,6 +130,12 @@ pub async fn translate_subtitles(
     let controls_clone = controls.inner().clone();
     let job_id_clone = job_id.clone();
     let req = request;
+    let glossary_entries = req
+        .glossary
+        .as_deref()
+        .map(std::path::Path::new)
+        .and_then(|path| crate::glossary::read_entries(path).ok())
+        .unwrap_or_default();
 
     tokio::spawn(async move {
         let control = Arc::new(crate::jobs::JobControl::new());
@@ -401,6 +409,12 @@ pub async fn translate_subtitles(
                 translated.push(lines[translated.len()].text.clone());
             }
             translated.truncate(total);
+        }
+        if !glossary_entries.is_empty() {
+            translated = translated
+                .into_iter()
+                .map(|line| crate::glossary::apply_entries(&line, &glossary_entries))
+                .collect();
         }
 
         // Rebuild subtitle file

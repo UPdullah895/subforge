@@ -811,7 +811,13 @@
     "chapterCredits": "Credits",
     "chapterPostCredits": "Post-credits scene",
     "chapterTemplateApplied": "Chapter template added",
-    "go": "Go"
+    "go": "Go",
+    "videoResizeHint": "Drag to resize the video and give more space below",
+    "timeline": "Timeline",
+    "classic": "Classic",
+    "layoutMode": "Layout",
+    "timelineHint": "Tracks: subtitles, video and audio",
+    "videoResizeShort": "Video size"
   },
   "languages": {
     "arabic": "Arabic",
@@ -829,5 +835,31 @@
     "chinese": "Chinese",
     "hindi": "Hindi",
     "urdu": "Urdu"
+  },
+  "glossary": {
+    "title": "Glossary",
+    "new": "New",
+    "open": "Open",
+    "save": "Save",
+    "createTitle": "Create glossary",
+    "openTitle": "Open glossary",
+    "saveTitle": "Save glossary",
+    "created": "Glossary created",
+    "loaded": "Glossary loaded",
+    "loadFailed": "Could not load glossary",
+    "saved": "Glossary saved",
+    "useGlossary": "Use glossary",
+    "noFile": "No glossary file selected",
+    "hint": "Replace terms in the subtitle or translation. One row = source text and its replacement.",
+    "source": "Source text",
+    "target": "Replacement",
+    "empty": "No terms yet. Add a row or open a TSV/CSV file.",
+    "addRow": "Add row",
+    "rows": "rows",
+    "applyToSubtitle": "Apply to subtitle",
+    "applied": "Glossary applied to subtitle",
+    "noMatches": "No glossary term matched this subtitle",
+    "nothingToApply": "Open a glossary and add at least one term first.",
+    "translationHint": "Replace glossary terms in the generated translation. Create/edit the file from Editor → Subtitles → Glossary."
   }
 }

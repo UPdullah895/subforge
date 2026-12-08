@@ -6,6 +6,8 @@ import {
   AlertTriangle,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   FileText,
   Languages,
   Loader2,
@@ -35,6 +37,8 @@ import { useEditorStore, type EditorCue, type EditorStream } from "../stores/edi
 import { useToastStore } from "../stores/toastStore";
 import { openPath } from "../utils/openExternal";
 import WaveformTimeline from "../components/editor/WaveformTimeline.vue";
+import SubtitleTable from "../components/editor/SubtitleTable.vue";
+import GlossaryDialog from "../components/editor/GlossaryDialog.vue";
 import TranslateView from "./TranslateView.vue";
 import TranscribeView from "./TranscribeView.vue";
 
@@ -58,10 +62,11 @@ const rowMenu = ref<{ x: number; y: number } | null>(null);
 const volume = ref(1);
 const muted = ref(false);
 const playbackRate = ref(1);
-const videoScale = ref(100);
+const videoHeight = ref(420);
 const theater = ref(false);
+const layoutMode = ref<"timeline" | "classic">("timeline");
 const openMenu = ref<"subtitles" | "audio" | "view" | null>(null);
-const modal = ref<"translate" | "transcribe" | "clean" | "sync" | null>(null);
+const modal = ref<"translate" | "transcribe" | "clean" | "sync" | "glossary" | null>(null);
 const rightWidth = ref(38);
 const tableHeight = ref(300);
 const workspace = ref<HTMLElement | null>(null);
@@ -93,6 +98,7 @@ let rightDragging = false;
 let tableDragging = false;
 let tableStartY = 0;
 let tableStartHeight = 0;
+let videoStartHeight = 0;
 
 interface SyncCheckResponse {
   check: {
@@ -147,6 +153,17 @@ function languageLabel(code: string | null | undefined, fallback?: string | null
   return fallback || t("editor.subtitleFile");
 }
 
+const videoLabel = computed(() => {
+  if (!editor.videoPath) return "";
+  return editor.videoPath.split(/[\\/]/).pop() ?? "";
+});
+
+function languageKey(code: string | null | undefined): string {
+  const raw = (code ?? "").toLowerCase();
+  const aliases: Record<string, string> = { ara: "ar", eng: "en", per: "fa", fre: "fr", ger: "de", spa: "es", ita: "it", por: "pt", tur: "tr", rus: "ru", jpn: "ja", kor: "ko", chi: "zh", hin: "hi", urd: "ur" };
+  return aliases[raw] ?? raw;
+}
+
 const subtitleChoices = computed(() => {
   const choices: Array<{ value: string; label: string }> = [
     { value: "none", label: t("editor.noSubtitleTrack") },
@@ -154,10 +171,15 @@ const subtitleChoices = computed(() => {
   if (editor.subtitlePath) {
     choices.push({ value: "file", label: languageLabel(subtitleLanguage.value) });
   }
+  const seen = new Set<string>();
+  if (subtitleLanguage.value) seen.add(languageKey(subtitleLanguage.value));
   for (const stream of subtitleStreams.value) {
+    const key = languageKey(stream.language || stream.title || `#${stream.index}`);
+    if (seen.has(key)) continue;
+    seen.add(key);
     choices.push({
       value: `stream:${stream.index}`,
-      label: `${languageLabel(stream.language, stream.title)} · ${stream.codec}`,
+      label: languageLabel(stream.language, stream.title),
     });
   }
   return choices;
@@ -173,10 +195,7 @@ const subtitleStreams = computed(() =>
 
 const canRenderVideo = computed(() => editor.media.videoSafe !== false);
 
-const videoShellStyle = computed(() => {
-  if (theater.value || videoScale.value >= 100) return {};
-  return { maxWidth: `${videoScale.value}%`, marginInline: "auto" };
-});
+const videoFrameStyle = computed(() => (theater.value ? {} : { height: `${videoHeight.value}px` }));
 
 function isArabicText(text: string): boolean {
   return /[\u0600-\u06ff]/.test(text);
@@ -378,6 +397,12 @@ function toggleMute(): void {
   applyVolume();
 }
 
+function applyVolumeStep(delta: number): void {
+  volume.value = Math.max(0, Math.min(1, volume.value + delta));
+  if (volume.value > 0) muted.value = false;
+  applyVolume();
+}
+
 function toggleFullscreen(): void {
   // Use an in-app theater shell instead of WebKit's native fullscreen: on
   // WebKitGTK the native transition can leave a black video surface.
@@ -412,7 +437,17 @@ function selectedCueIds(): string[] {
   return [...selectedRows.value].filter((id) => editor.cues.some((cue) => cue.id === id));
 }
 
+function onRowMouseDown(event: MouseEvent): void {
+  if (event.shiftKey) {
+    event.preventDefault();
+    window.getSelection()?.removeAllRanges();
+  }
+}
+
 function onRowClick(cue: EditorCue, event: MouseEvent): void {
+  if (event.shiftKey) {
+    window.getSelection()?.removeAllRanges();
+  }
   if (event.shiftKey && selectionAnchor.value) {
     const ids = editor.cues.map((entry) => entry.id);
     const from = ids.indexOf(selectionAnchor.value);
@@ -572,6 +607,18 @@ async function extractTrack(stream: EditorStream): Promise<void> {
   }
 }
 
+async function changeSubtitle(value: string): Promise<void> {
+  if (value === "none") {
+    editor.clearSubtitles();
+    subtitleLanguage.value = null;
+    selectedSubtitle.value = "none";
+    return;
+  }
+  if (value === "file") return;
+  const stream = subtitleStreams.value.find((entry) => `stream:${entry.index}` === value);
+  if (stream) await extractTrack(stream);
+}
+
 async function onSubtitleChoice(event: Event): Promise<void> {
   const value = (event.target as HTMLSelectElement).value;
   if (value === "none") {
@@ -688,12 +735,15 @@ function startTableResize(event: PointerEvent): void {
   tableDragging = true;
   tableStartY = event.clientY;
   tableStartHeight = tableHeight.value;
+  videoStartHeight = videoHeight.value;
   (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
 }
 
 function moveTableResize(event: PointerEvent): void {
   if (!tableDragging) return;
-  tableHeight.value = Math.max(130, Math.min(700, tableStartHeight + event.clientY - tableStartY));
+  const delta = event.clientY - tableStartY;
+  videoHeight.value = Math.max(150, Math.min(720, videoStartHeight + delta));
+  tableHeight.value = Math.max(130, Math.min(700, tableStartHeight - delta));
 }
 
 function endTableResize(event: PointerEvent): void {
@@ -901,10 +951,16 @@ function onKeydown(event: KeyboardEvent): void {
     deleteSelected();
   } else if (event.key === "ArrowLeft" && video.value) {
     event.preventDefault();
-    seek(Math.max(0, editor.currentMs - (event.shiftKey ? 5000 : 1000)));
+    seek(Math.max(0, editor.currentMs - (event.shiftKey ? 30000 : 10000)));
   } else if (event.key === "ArrowRight" && video.value) {
     event.preventDefault();
-    seek(Math.min(editor.durationMs, editor.currentMs + (event.shiftKey ? 5000 : 1000)));
+    seek(Math.min(editor.durationMs, editor.currentMs + (event.shiftKey ? 30000 : 10000)));
+  } else if (event.key === "ArrowUp") {
+    event.preventDefault();
+    applyVolumeStep(0.05);
+  } else if (event.key === "ArrowDown") {
+    event.preventDefault();
+    applyVolumeStep(-0.05);
   }
 }
 
@@ -915,12 +971,14 @@ function loadUiState(): void {
     const state = JSON.parse(raw) as {
       rightWidth?: number;
       tableHeight?: number;
-      videoScale?: number;
+      videoHeight?: number;
+      layoutMode?: "timeline" | "classic";
       panels?: Partial<typeof panels>;
     };
     if (typeof state.rightWidth === "number") rightWidth.value = Math.max(20, Math.min(70, state.rightWidth));
     if (typeof state.tableHeight === "number") tableHeight.value = Math.max(130, Math.min(700, state.tableHeight));
-    if (typeof state.videoScale === "number") videoScale.value = Math.max(25, Math.min(100, state.videoScale));
+    if (typeof state.videoHeight === "number") videoHeight.value = Math.max(150, Math.min(720, state.videoHeight));
+    if (state.layoutMode === "classic" || state.layoutMode === "timeline") layoutMode.value = state.layoutMode;
     if (state.panels) Object.assign(panels, state.panels);
   } catch {
     // A corrupt preference must never block the editor.
@@ -931,7 +989,7 @@ function saveUiState(): void {
   try {
     localStorage.setItem(
       "subforge.editor.ui",
-      JSON.stringify({ rightWidth: rightWidth.value, tableHeight: tableHeight.value, videoScale: videoScale.value, panels })
+      JSON.stringify({ rightWidth: rightWidth.value, tableHeight: tableHeight.value, videoHeight: videoHeight.value, layoutMode: layoutMode.value, panels })
     );
   } catch {
     // Storage is optional.
@@ -966,7 +1024,7 @@ onBeforeUnmount(() => {
 });
 
 watch([volume, muted, playbackRate], applyVolume);
-watch([rightWidth, tableHeight, videoScale, panels], saveUiState, { deep: true });
+watch([rightWidth, tableHeight, videoHeight, layoutMode, panels], saveUiState, { deep: true });
 
 watch(
   () => [editor.videoPath, editor.cues.length],
@@ -1054,6 +1112,10 @@ watch(
                 <Check class="h-4 w-4" />
                 <span><b>{{ t("editor.clean") }}</b><small>{{ t("editor.cleanHint") }}</small></span>
               </button>
+              <button class="editor-menu-item" @click="openMenu = null; modal = 'glossary'">
+                <Check class="h-4 w-4" />
+                <span><b>{{ t("glossary.title") }}</b><small>{{ t("glossary.hint") }}</small></span>
+              </button>
               <button class="editor-menu-item" @click="openTranslate">
                 <Languages class="h-4 w-4" />
                 <span><b>{{ t("editor.translate") }}</b><small>{{ t("editor.translateHint") }}</small></span>
@@ -1089,11 +1151,13 @@ watch(
               <label class="editor-menu-check"><input v-model="panels.sync" type="checkbox" /> {{ t("editor.panelSync") }}</label>
               <label class="editor-menu-check"><input v-model="panels.media" type="checkbox" /> {{ t("editor.panelMedia") }}</label>
               <label class="editor-menu-check"><input v-model="panels.chapters" type="checkbox" /> {{ t("editor.panelChapters") }}</label>
-              <label class="editor-menu-check gap-2">{{ t("editor.videoSize") }}
-                <select v-model.number="videoScale" class="editor-select ms-auto !w-16">
-                  <option :value="100">100%</option><option :value="75">75%</option><option :value="50">50%</option><option :value="35">35%</option><option :value="25">25%</option>
-                </select>
-              </label>
+              <div class="mt-1 border-t border-border/60 px-2 py-1.5">
+                <p class="mb-1 text-[10px] text-text-muted">{{ t("editor.layoutMode") }}</p>
+                <div class="grid grid-cols-2 gap-1">
+                  <button class="editor-secondary justify-center" :class="layoutMode === 'timeline' ? 'border-accent text-accent' : ''" @click="layoutMode = 'timeline'">{{ t("editor.timeline") }}</button>
+                  <button class="editor-secondary justify-center" :class="layoutMode === 'classic' ? 'border-accent text-accent' : ''" @click="layoutMode = 'classic'">{{ t("editor.classic") }}</button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1140,14 +1204,14 @@ watch(
               v-if="panels.video"
               class="video-shell"
               :class="{ 'theater-shell': theater }"
-              :style="videoShellStyle"
+
             >
-            <div class="video-frame relative overflow-hidden rounded-lg border border-border bg-black">
+            <div class="video-frame relative overflow-hidden rounded-lg border border-border bg-black" :style="videoFrameStyle">
               <video
                 v-if="videoSrc && canRenderVideo"
                 ref="video"
                 :src="videoSrc"
-                class="aspect-video w-full bg-black"
+                class="h-full w-full bg-black object-contain"
                 preload="metadata"
                 @click="togglePlay"
                 @loadedmetadata="onMetadata"
@@ -1193,11 +1257,15 @@ watch(
                 <Pause v-if="video && !video.paused" class="h-4 w-4" />
                 <Play v-else class="h-4 w-4" />
               </button>
-              <button class="editor-tool !h-7 !px-1 text-[11px]" :title="t('editor.skipBack')" @click="seek(editor.currentMs - 10000)">−10</button>
+              <button class="editor-tool !h-7 !px-1" :title="t('editor.skipBack')" @click="seek(editor.currentMs - 10000)">
+                <ChevronLeft class="h-4 w-4" /><span class="text-[10px]">10</span>
+              </button>
               <span class="tabular-nums text-[11px] text-text-muted" dir="ltr">
                 {{ shortTime(editor.currentMs) }} / {{ shortTime(editor.durationMs) }}
               </span>
-              <button class="editor-tool !h-7 !px-1 text-[11px]" :title="t('editor.skipForward')" @click="seek(editor.currentMs + 10000)">+10</button>
+              <button class="editor-tool !h-7 !px-1" :title="t('editor.skipForward')" @click="seek(editor.currentMs + 10000)">
+                <span class="text-[10px]">10</span><ChevronRight class="h-4 w-4" />
+              </button>
               <input
                 class="editor-scrub min-w-16 flex-1"
                 type="range"
@@ -1230,13 +1298,6 @@ watch(
                 :title="t('editor.volume')"
                 @input="onVolume"
               />
-              <select v-model.number="videoScale" class="editor-select !h-7" :title="t('editor.videoSize')">
-                <option :value="100">100%</option>
-                <option :value="75">75%</option>
-                <option :value="50">50%</option>
-                <option :value="35">35%</option>
-                <option :value="25">25%</option>
-              </select>
               <select v-model.number="playbackRate" class="editor-select !h-7" :title="t('editor.speed')" @change="applyVolume">
                 <option :value="0.5">0.5×</option>
                 <option :value="0.75">0.75×</option>
@@ -1257,15 +1318,17 @@ watch(
             <!-- Resizer between picture area and subtitle table. -->
             <div
               class="editor-row-resizer"
-              :title="t('editor.resizeHint')"
+              :title="t('editor.videoResizeHint')"
               @pointerdown="startTableResize"
               @pointermove="moveTableResize"
               @pointerup="endTableResize"
               @pointercancel="endTableResize"
-            />
+            >
+              <span class="pointer-events-none text-[9px] text-text-muted">↕ {{ t("editor.videoResizeShort") }}</span>
+            </div>
 
-            <!-- Subtitle table -->
-            <div class="overflow-hidden rounded-lg border border-border bg-bg-secondary">
+            <!-- Classic subtitle table -->
+            <div v-if="layoutMode === 'classic'" class="overflow-hidden rounded-lg border border-border bg-bg-secondary">
               <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
                 <div class="flex min-w-0 items-center gap-2">
                   <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.subtitleTable") }}</h2>
@@ -1317,6 +1380,7 @@ watch(
                             ? 'bg-accent/10'
                             : 'hover:bg-bg-hover',
                       ]"
+                      @mousedown="onRowMouseDown"
                       @click="onRowClick(cue, $event)"
                       @contextmenu.prevent="openRowMenu($event, cue)"
                     >
@@ -1348,6 +1412,54 @@ watch(
                 </table>
               </div>
             </div>
+
+            <!-- Timeline workspace: subtitle, video and audio tracks -->
+            <div v-else class="rounded-lg border border-border bg-bg-secondary p-3">
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.timeline") }}</h2>
+                <div class="flex items-center gap-1">
+                  <select
+                    v-if="audioStreams.length"
+                    class="editor-select max-w-[145px] !text-[11px]"
+                    :value="audioTrack ?? ''"
+                    :title="t('editor.audioLanguageHint')"
+                    @change="onAudioChoice"
+                  >
+                    <option value="">{{ t("editor.noAudioTrack") }}</option>
+                    <option v-for="(stream, index) in audioStreams" :key="stream.index" :value="index">
+                      {{ languageLabel(stream.language, stream.title) }}
+                    </option>
+                  </select>
+                  <button class="editor-tool" :title="t('editor.zoomOut')" @click="editor.zoom = Math.max(0.1, editor.zoom / 1.5)">
+                    <ZoomOut class="h-3.5 w-3.5" />
+                  </button>
+                  <button class="editor-tool" :title="t('editor.fit')" @click="fitZoom">{{ t("editor.fit") }}</button>
+                  <button class="editor-tool" :title="t('editor.zoomIn')" @click="editor.zoom = Math.min(editor.maxZoom, editor.zoom * 1.5)">
+                    <ZoomIn class="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <WaveformTimeline
+                v-if="editor.videoPath"
+                :peaks="editor.waveform?.peaks ?? []"
+                :sample-ms="editor.waveform?.sampleMs ?? 20"
+                :duration-ms="editor.durationMs"
+                :cues="editor.cues"
+                :chapters="panels.chapters ? editor.chapters : []"
+                :current-ms="editor.currentMs"
+                :selected-id="editor.selectedId"
+                :zoom="editor.zoom"
+                :video-title="videoLabel"
+                @seek="seek"
+                @select="editor.select"
+                @update-cue="editor.editCue($event.id, { startMs: $event.startMs, endMs: $event.endMs })"
+              />
+              <div v-else class="p-6 text-center text-xs text-text-muted">{{ t("editor.noVideo") }}</div>
+              <p class="mt-2 text-[10px] text-text-muted">{{ t("editor.waveformHint") }}</p>
+              <p v-if="editor.waveformLoading" class="mt-1 flex items-center gap-1.5 text-[11px] text-text-muted">
+                <Loader2 class="h-3 w-3 animate-spin" /> {{ t("editor.readingWaveform") }}
+              </p>
+            </div>
           </section>
 
           <div
@@ -1360,8 +1472,17 @@ watch(
           />
 
           <aside class="min-w-0 space-y-3">
+            <SubtitleTable
+              v-if="layoutMode === 'timeline'"
+              :selected-subtitle="selectedSubtitle"
+              :subtitle-language="subtitleLanguage"
+              :table-height="tableHeight"
+              compact
+              @change-subtitle="changeSubtitle"
+              @save-as="saveCurrent(true)"
+            />
             <!-- Waveform -->
-            <div v-if="panels.waveform" class="rounded-lg border border-border bg-bg-secondary p-3">
+            <div v-if="layoutMode === 'classic' && panels.waveform" class="rounded-lg border border-border bg-bg-secondary p-3">
               <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.waveform") }}</h2>
                 <div class="flex items-center gap-1">
@@ -1396,7 +1517,9 @@ watch(
                 :current-ms="editor.currentMs"
                 :selected-id="editor.selectedId"
                 :zoom="editor.zoom"
+                :video-title="videoLabel"
                 @seek="seek"
+                @select="editor.select"
                 @update-cue="editor.editCue($event.id, { startMs: $event.startMs, endMs: $event.endMs })"
               />
               <div v-else class="p-6 text-center text-xs text-text-muted">{{ t("editor.noVideo") }}</div>
@@ -1482,6 +1605,7 @@ watch(
             <template v-if="modal === 'translate'">{{ t("editor.translate") }}</template>
             <template v-else-if="modal === 'transcribe'">{{ t("editor.speechToText") }}</template>
             <template v-else-if="modal === 'clean'">{{ t("editor.cleanTitle") }}</template>
+            <template v-else-if="modal === 'glossary'">{{ t("glossary.title") }}</template>
             <template v-else>{{ t("editor.autoSync") }}</template>
           </h2>
           <button class="editor-tool" :disabled="cleanBusy || syncBusy" @click="closeModal">
@@ -1491,6 +1615,7 @@ watch(
         <div class="min-h-0 flex-1 overflow-hidden">
           <TranslateView v-if="modal === 'translate'" />
           <TranscribeView v-else-if="modal === 'transcribe'" />
+          <GlossaryDialog v-else-if="modal === 'glossary'" @close="modal = null" />
 
           <div v-else-if="modal === 'clean'" class="flex h-full flex-col overflow-hidden p-3">
             <p class="mb-2 text-xs text-text-muted">{{ t("editor.cleanHint") }}</p>
@@ -1659,6 +1784,12 @@ watch(
 .video-frame {
   user-select: none;
 }
+
+.video-frame video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 .theater-shell {
   position: fixed;
   inset: 0;
@@ -1697,7 +1828,19 @@ watch(
   @apply mx-0.5 h-full min-h-[420px] cursor-col-resize rounded-full bg-border/40 transition-colors hover:bg-accent/60;
 }
 .editor-row-resizer {
-  @apply h-1.5 cursor-row-resize rounded-full bg-border/40 transition-colors hover:bg-accent/60;
+  @apply relative flex h-4 cursor-row-resize items-center justify-center rounded-full bg-border/40 transition-colors hover:bg-accent/60;
+}
+.editor-row-resizer::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40px;
+  height: 2px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.55;
 }
 @media (max-width: 900px) {
   .editor-workspace {

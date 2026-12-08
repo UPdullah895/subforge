@@ -36,6 +36,7 @@ import {
   HelpCircle,
   ChevronDown,
   ChevronUp,
+  BookOpen,
 } from "lucide-vue-next";
 
 const translateStore = useTranslateStore();
@@ -128,6 +129,16 @@ async function pickFiles() {
   } else if (selected && typeof selected === "string") {
     selectedFiles.value.push(selected);
   }
+}
+
+async function pickGlossary() {
+  const selected = await open({
+    multiple: false,
+    directory: false,
+    title: t("glossary.openTitle"),
+    filters: [{ name: "TSV / CSV", extensions: ["tsv", "csv", "txt"] }],
+  });
+  if (typeof selected === "string") translateStore.glossaryPath = selected;
 }
 
 function removeFile(index: number) {
@@ -347,6 +358,24 @@ onUnmounted(() => {
           :security="t(`translate.${engineKeyPrefix[showEngineHelp]}Security`)"
           @close="showEngineHelp = null"
         />
+      </div>
+
+      <!-- Glossary -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-text-primary uppercase tracking-wide">{{ t("glossary.title") }}</h2>
+          <button v-if="translateStore.glossaryPath" class="text-xs text-text-muted hover:text-text-secondary" @click="translateStore.glossaryPath = null">{{ t("common.clear") }}</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-bg-secondary px-3 py-2">
+          <BookOpen class="w-4 h-4 text-accent" />
+          <span class="min-w-0 flex-1 truncate text-xs" :class="translateStore.glossaryPath ? 'text-text-primary' : 'text-text-muted'" :title="translateStore.glossaryPath ?? ''">
+            {{ translateStore.glossaryPath ?? t("glossary.noFile") }}
+          </span>
+          <button class="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs text-text-secondary hover:bg-bg-hover" @click="pickGlossary">
+            <FolderOpen class="w-3.5 h-3.5" /> {{ t("glossary.open") }}
+          </button>
+        </div>
+        <p class="text-[11px] text-text-muted">{{ t("glossary.translationHint") }}</p>
       </div>
 
       <!-- Engine Settings -->

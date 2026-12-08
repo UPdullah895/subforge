@@ -23,10 +23,12 @@ const props = defineProps<{
   currentMs: number;
   selectedId: string | null;
   zoom: number;
+  videoTitle?: string;
 }>();
 
 const emit = defineEmits<{
   (e: "seek", ms: number): void;
+  (e: "select", id: string): void;
   (e: "update-cue", payload: { id: string; startMs: number; endMs: number }): void;
 }>();
 
@@ -34,10 +36,17 @@ const host = ref<HTMLElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
 const hostWidth = ref(600);
 const viewStart = ref(0);
-const height = 230;
+const gutter = 54;
+const height = 330;
+const ruler = 24;
+const subtitleTop = ruler;
+const subtitleHeight = 66;
+const videoTop = subtitleTop + subtitleHeight;
+const videoHeight = 30;
+const audioTop = videoTop + videoHeight;
 
 const visibleMs = computed(() =>
-  Math.max(1000, (hostWidth.value / Math.max(0.1, props.zoom)) * 1000)
+  Math.max(1000, ((hostWidth.value - gutter) / Math.max(0.1, props.zoom)) * 1000)
 );
 const maxViewStart = computed(() => Math.max(0, props.durationMs - visibleMs.value));
 const peakScale = computed(() => {
@@ -47,16 +56,17 @@ const peakScale = computed(() => {
 });
 
 let observer: ResizeObserver | null = null;
-let drag: { id: string; edge: "start" | "end"; startMs: number; endMs: number } | null =
-  null;
+let drag:
+  | { id: string; edge: "start" | "end"; startMs: number; endMs: number }
+  | null = null;
 let scrubbing = false;
 
 function xFor(ms: number): number {
-  return ((ms - viewStart.value) / 1000) * props.zoom;
+  return gutter + ((ms - viewStart.value) / 1000) * props.zoom;
 }
 
 function msFor(x: number): number {
-  return Math.round(viewStart.value + (x / props.zoom) * 1000);
+  return Math.round(viewStart.value + ((x - gutter) / props.zoom) * 1000);
 }
 
 function clampMs(value: number): number {
@@ -73,6 +83,13 @@ function plainText(text: string): string {
     .replace(/\\N/gi, " ")
     .replace(/<[^>]+>/g, "")
     .trim();
+}
+
+function cueForDraw(cue: Cue): Cue {
+  if (drag && drag.id === cue.id) {
+    return { ...cue, startMs: drag.startMs, endMs: drag.endMs };
+  }
+  return cue;
 }
 
 function draw(): void {
@@ -96,33 +113,40 @@ function draw(): void {
   const muted = css("--color-text-muted", css("--muted-foreground", "#888"));
   const accent = css("--color-accent", css("--accent", "#6366f1"));
   const foreground = css("--color-text-primary", css("--foreground", "#ddd"));
-
-  const ruler = 24;
-  const textLane = 30;
-  const cueLane = 28;
-  const lane = textLane + cueLane;
-  const waveTop = ruler + lane;
-  const waveHeight = height - waveTop;
-  const mid = waveTop + waveHeight / 2;
   const end = viewStart.value + visibleMs.value;
 
   ctx.fillStyle = "rgba(255,255,255,0.02)";
-  ctx.fillRect(0, ruler, width, lane);
-  ctx.fillRect(0, waveTop, width, waveHeight);
+  ctx.fillRect(gutter, subtitleTop, width - gutter, subtitleHeight);
+  ctx.fillStyle = "rgba(255,255,255,0.035)";
+  ctx.fillRect(gutter, videoTop, width - gutter, videoHeight);
+  ctx.fillStyle = "rgba(255,255,255,0.015)";
+  ctx.fillRect(gutter, audioTop, width - gutter, height - audioTop);
 
-  // Ruler: choose a tick every 0.5/1/2/5/10/30/60 seconds depending on zoom.
+  ctx.fillStyle = muted;
+  ctx.font = "9px system-ui, sans-serif";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  ctx.fillText("SUB", 5, subtitleTop + subtitleHeight / 2);
+  ctx.fillText("VIDEO", 5, videoTop + videoHeight / 2);
+  ctx.fillText("AUDIO", 5, audioTop + 16);
+  ctx.strokeStyle = border;
+  ctx.beginPath();
+  ctx.moveTo(gutter - 5, 0);
+  ctx.lineTo(gutter - 5, height);
+  ctx.stroke();
+
   const target = 90 / props.zoom;
   const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
   const step = steps.find((s) => s >= target) ?? 600;
   ctx.strokeStyle = border;
   ctx.fillStyle = muted;
   ctx.lineWidth = 1;
-  ctx.font = "10px \"Noto Sans Arabic\", system-ui, sans-serif";
+  ctx.font = "10px system-ui, sans-serif";
   ctx.textBaseline = "top";
   const firstTick = Math.floor(viewStart.value / 1000 / step) * step;
   for (let sec = firstTick; sec * 1000 <= end; sec += step) {
     const x = xFor(sec * 1000);
-    if (x < 0) continue;
+    if (x < gutter) continue;
     if (x > width) break;
     ctx.beginPath();
     ctx.moveTo(x, 0);
@@ -135,7 +159,65 @@ function draw(): void {
     ctx.fillText(label, x + 3, 4);
   }
 
-  // Waveform: aggregate into one column per pixel in the visible range.
+  // Subtitle track: text inside the blue cue block, clipped to its beginning.
+  for (const rawCue of props.cues) {
+    const cue = cueForDraw(rawCue);
+    const x1 = xFor(cue.startMs);
+    const x2 = xFor(cue.endMs);
+    if (x2 < gutter || x1 > width) continue;
+    const selected = cue.id === props.selectedId || drag?.id === cue.id;
+    const left = Math.max(gutter, x1 + 1);
+    const right = Math.min(width, Math.max(left + 2, x2 - 1));
+    const blockWidth = right - left;
+    ctx.fillStyle = selected ? "rgba(99,102,241,0.65)" : "rgba(99,102,241,0.24)";
+    ctx.strokeStyle = selected ? accent : "rgba(99,102,241,0.45)";
+    ctx.lineWidth = selected ? 2 : 1;
+    ctx.beginPath();
+    ctx.roundRect(left, subtitleTop + 6, blockWidth, subtitleHeight - 12, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    const text = plainText(cue.text ?? "");
+    if (text && blockWidth > 28) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(left + 4, subtitleTop + 9, Math.max(1, blockWidth - 8), subtitleHeight - 18);
+      ctx.clip();
+      ctx.fillStyle = selected ? "#ffffff" : foreground;
+      ctx.font = "11px \"Noto Sans Arabic\", system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+      const rtl = /[\u0600-\u06ff]/.test(text);
+      ctx.direction = rtl ? "rtl" : "ltr";
+      ctx.textAlign = rtl ? "right" : "left";
+      const textX = rtl ? right - 5 : left + 5;
+      // Beginning only: maxWidth clips the rest for narrow cue blocks.
+      ctx.fillText(text, textX, subtitleTop + subtitleHeight / 2, Math.max(1, blockWidth - 10));
+      ctx.restore();
+    }
+  }
+  ctx.textAlign = "start";
+  ctx.direction = "ltr";
+
+  // Video track: a filmstrip-style lane for the selected video.
+  ctx.fillStyle = "rgba(255,255,255,0.10)";
+  ctx.fillRect(gutter, videoTop + 5, width - gutter, videoHeight - 10);
+  ctx.strokeStyle = border;
+  ctx.strokeRect(gutter + 0.5, videoTop + 5.5, width - gutter - 1, videoHeight - 11);
+  for (let x = gutter + 8; x < width; x += 38) {
+    ctx.fillStyle = "rgba(0,0,0,0.28)";
+    ctx.fillRect(x, videoTop + 10, 7, videoHeight - 20);
+    ctx.fillRect(x + 21, videoTop + 10, 7, videoHeight - 20);
+  }
+  if (props.videoTitle) {
+    ctx.fillStyle = muted;
+    ctx.font = "9px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(props.videoTitle, gutter + 6, videoTop + videoHeight / 2);
+  }
+
+  // Audio track: waveform, normalised so quiet dialogue remains visible.
+  const audioHeight = height - audioTop;
+  const mid = audioTop + audioHeight / 2;
   if (props.peaks.length >= 2 && props.durationMs > 0) {
     ctx.strokeStyle = accent;
     ctx.globalAlpha = 0.9;
@@ -148,64 +230,24 @@ function draw(): void {
     for (let index = startBucket; index < endBucket; index += 2) {
       const ms = (index / 2) * props.sampleMs;
       const x = xFor(ms);
-      if (x < 0 || x > width) continue;
+      if (x < gutter || x > width) continue;
       const min = (props.peaks[index] ?? 0) * peakScale.value;
       const max = (props.peaks[index + 1] ?? 0) * peakScale.value;
-      ctx.moveTo(x, mid + min * (waveHeight / 2 - 4));
-      ctx.lineTo(x, mid + max * (waveHeight / 2 - 4));
+      ctx.moveTo(x, mid + min * (audioHeight / 2 - 4));
+      ctx.lineTo(x, mid + max * (audioHeight / 2 - 4));
     }
     ctx.stroke();
     ctx.globalAlpha = 1;
   } else {
     ctx.fillStyle = muted;
-    ctx.font = "12px system-ui, sans-serif";
-    ctx.fillText("No waveform yet", 12, waveTop + 18);
+    ctx.font = "11px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("No waveform yet", gutter + 10, audioTop + 22);
   }
 
-  // Text lives in its own lane above the waveform. Only the start of the text
-  // is drawn and clipped to the cue width, so a tiny cue still tells the user
-  // what it contains without forcing the whole line into the block.
-  ctx.textBaseline = "middle";
-  for (const cue of props.cues) {
-    const x1 = xFor(cue.startMs);
-    const x2 = xFor(cue.endMs);
-    if (x2 < 0 || x1 > width) continue;
-    const selected = cue.id === props.selectedId;
-    const left = Math.max(-4, x1 + 1);
-    const right = Math.min(width + 4, x2 - 1);
-    const blockWidth = Math.max(2, right - left);
-
-    const text = plainText(cue.text ?? "");
-    if (text && blockWidth > 18) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(left + 2, ruler, Math.max(1, blockWidth - 4), textLane);
-      ctx.clip();
-      ctx.fillStyle = selected ? "#ffffff" : foreground;
-      ctx.font = "10px \"Noto Sans Arabic\", system-ui, sans-serif";
-      const rtl = /[\u0600-\u06ff]/.test(text);
-      ctx.direction = rtl ? "rtl" : "ltr";
-      ctx.textAlign = rtl ? "right" : "left";
-      const textX = rtl ? right - 3 : left + 4;
-      ctx.fillText(text, textX, ruler + textLane / 2, Math.max(1, blockWidth - 6));
-      ctx.restore();
-    }
-
-    ctx.fillStyle = selected ? "rgba(99,102,241,0.55)" : "rgba(99,102,241,0.20)";
-    ctx.strokeStyle = selected ? accent : "rgba(99,102,241,0.45)";
-    ctx.lineWidth = selected ? 2 : 1;
-    ctx.beginPath();
-    ctx.roundRect(left, ruler + textLane + 2, blockWidth, cueLane - 4, 3);
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.textAlign = "start";
-  ctx.direction = "ltr";
-
-  // Chapter markers.
   for (const chapter of props.chapters ?? []) {
     const x = xFor(chapter.timeMs);
-    if (x < 0 || x > width) continue;
+    if (x < gutter || x > width) continue;
     ctx.strokeStyle = "rgba(250,204,21,0.8)";
     ctx.setLineDash([3, 3]);
     ctx.beginPath();
@@ -215,12 +257,12 @@ function draw(): void {
     ctx.setLineDash([]);
     ctx.fillStyle = "rgba(250,204,21,0.9)";
     ctx.font = "9px system-ui, sans-serif";
+    ctx.textAlign = "left";
     ctx.fillText(chapter.title, Math.min(width - 50, x + 3), ruler + 8);
   }
 
-  // Playhead.
   const playX = xFor(props.currentMs);
-  if (playX >= 0 && playX <= width) {
+  if (playX >= gutter && playX <= width) {
     ctx.strokeStyle = foreground;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -239,14 +281,13 @@ function draw(): void {
 
 function timeAt(event: PointerEvent): number {
   const rect = canvas.value?.getBoundingClientRect();
-  return clampMs(msFor(Math.max(0, event.clientX - (rect?.left ?? 0))));
+  return clampMs(msFor(Math.max(gutter, event.clientX - (rect?.left ?? 0))));
 }
 
 function cueAt(ms: number): Cue | null {
-  const tolerance = Math.max(80, 700 / props.zoom);
+  const tolerance = Math.max(60, 500 / props.zoom);
   for (const cue of props.cues) {
-    if (Math.abs(cue.startMs - ms) <= tolerance) return cue;
-    if (Math.abs(cue.endMs - ms) <= tolerance) return cue;
+    if (ms >= cue.startMs - tolerance && ms <= cue.endMs + tolerance) return cue;
   }
   return null;
 }
@@ -254,13 +295,19 @@ function cueAt(ms: number): Cue | null {
 function onPointerDown(event: PointerEvent): void {
   if (!canvas.value) return;
   canvas.value.setPointerCapture(event.pointerId);
+  const rect = canvas.value.getBoundingClientRect();
+  const y = event.clientY - rect.top;
   const ms = timeAt(event);
-  const cue = cueAt(ms);
+  // Only the SUB lane retimes cues; clicking the video or audio lanes is a
+  // seek, so the playhead cannot jump while the user is aiming at the audio.
+  const inSubtitleLane = y >= subtitleTop && y < videoTop;
+  const cue = inSubtitleLane ? cueAt(ms) : null;
   if (cue) {
     const edge =
       Math.abs(cue.startMs - ms) <= Math.abs(cue.endMs - ms) ? "start" : "end";
     drag = { id: cue.id, edge, startMs: cue.startMs, endMs: cue.endMs };
-    emit("seek", edge === "start" ? cue.startMs : cue.endMs);
+    emit("select", cue.id);
+    draw();
   } else {
     scrubbing = true;
     emit("seek", ms);
@@ -273,6 +320,7 @@ function onPointerMove(event: PointerEvent): void {
     const ms = timeAt(event);
     if (drag.edge === "start") drag.startMs = Math.min(ms, drag.endMs);
     else drag.endMs = Math.max(ms, drag.startMs);
+    draw();
     return;
   }
   if (scrubbing) emit("seek", timeAt(event));
@@ -289,8 +337,18 @@ function onPointerUp(event: PointerEvent): void {
       endMs: drag.endMs,
     });
     drag = null;
+    draw();
   }
   scrubbing = false;
+}
+
+function onDoubleClick(event: MouseEvent): void {
+  if (!canvas.value) return;
+  const rect = canvas.value.getBoundingClientRect();
+  const ms = clampMs(msFor(Math.max(gutter, event.clientX - rect.left)));
+  const cue = cueAt(ms);
+  if (cue) emit("seek", Math.max(0, cue.startMs - 2000));
+  else emit("seek", ms);
 }
 
 function onWheel(event: WheelEvent): void {
@@ -350,6 +408,7 @@ watch(
         @pointermove="onPointerMove"
         @pointerup="onPointerUp"
         @pointercancel="onPointerUp"
+        @dblclick="onDoubleClick"
         @wheel="onWheel"
       />
     </div>
