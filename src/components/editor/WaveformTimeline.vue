@@ -51,6 +51,11 @@ const visibleMs = computed(() =>
 );
 const maxViewStart = computed(() => Math.max(0, props.durationMs - visibleMs.value));
 const endMs = computed(() => viewStart.value + visibleMs.value);
+const visibleCues = computed(() =>
+  props.cues.filter(
+    (cue) => cue.endMs >= viewStart.value && cue.startMs <= endMs.value
+  )
+);
 const peakScale = computed(() => {
   let max = 0;
   for (const value of props.peaks) max = Math.max(max, Math.abs(value));
@@ -301,15 +306,22 @@ onBeforeUnmount(() => {
 });
 
 watch(
-  () => [props.cues, props.chapters, props.currentMs, props.selectedId, props.zoom, props.durationMs],
+  () => [props.chapters, props.currentMs, props.durationMs],
   () => {
     viewStart.value = clampView(viewStart.value);
     revealPlayhead();
+  }
+);
+watch(
+  () => [props.cues, props.zoom, props.durationMs],
+  () => {
+    viewStart.value = clampView(viewStart.value);
     drawAudio();
   },
   { deep: true }
 );
 watch(() => [props.peaks, props.sampleMs], drawAudio, { deep: true });
+watch(viewStart, drawAudio);
 </script>
 
 <template>
@@ -344,7 +356,7 @@ watch(() => [props.peaks, props.sampleMs], drawAudio, { deep: true });
           </div>
           <div class="track-content" @pointerdown="onTrackDown" @pointermove="onTrackMove" @pointerup="onTrackUp">
             <div
-              v-for="cue in props.cues"
+              v-for="cue in visibleCues"
               :key="cue.id"
               class="subtitle-clip"
               :class="{ selected: cue.id === props.selectedId }"

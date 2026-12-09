@@ -821,7 +821,13 @@
     "trackSub": "الترجمة",
     "trackVideo": "الفيديو",
     "trackAudio": "الصوت",
-    "noWaveformYet": "لا توجد موجة بعد"
+    "noWaveformYet": "لا توجد موجة بعد",
+    "cueInspector": "المقطع المحدد",
+    "cueNumber": "#{n}",
+    "cueTextPlaceholder": "نص المقطع",
+    "selectCueHint": "اختر مقطعاً من الخط الزمني أو الجدول لتعديله.",
+    "selectedCueHint": "التعديلات تُطبق على المقطع المحدد",
+    "seekToCue": "الانتقال إلى بداية المقطع"
   },
   "languages": {
     "arabic": "العربية",

@@ -39,6 +39,7 @@ import {
   BookOpen,
 } from "lucide-vue-next";
 
+const props = defineProps<{ initialInput?: string | null }>();
 const translateStore = useTranslateStore();
 const appStore = useAppStore();
 
@@ -193,6 +194,9 @@ async function probeSelectedEngine() {
 watch(() => translateStore.selectedEngine, () => probeSelectedEngine());
 
 onMounted(async () => {
+  if (props.initialInput && !selectedFiles.value.includes(props.initialInput)) {
+    selectedFiles.value.push(props.initialInput);
+  }
   appStore.discoverTools();
   await appStore.loadConfig();
 

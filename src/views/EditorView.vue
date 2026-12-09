@@ -35,16 +35,19 @@ import { apiInvoke, isTauri } from "../api/client";
 import { open, save as saveDialog } from "../utils/dialog";
 import { useEditorStore, type EditorCue, type EditorStream } from "../stores/editorStore";
 import { useToastStore } from "../stores/toastStore";
+import { useAppStore } from "../stores/appStore";
 import { openPath } from "../utils/openExternal";
 import WaveformTimeline from "../components/editor/WaveformTimeline.vue";
 import SubtitleTable from "../components/editor/SubtitleTable.vue";
 import GlossaryDialog from "../components/editor/GlossaryDialog.vue";
+import CueInspector from "../components/editor/CueInspector.vue";
 import TranslateView from "./TranslateView.vue";
 import TranscribeView from "./TranscribeView.vue";
 
 const { t } = useI18n();
 const editor = useEditorStore();
 const toast = useToastStore();
+const appStore = useAppStore();
 
 const video = ref<HTMLVideoElement | null>(null);
 const videoSrc = ref("");
@@ -645,13 +648,19 @@ function openPanel(menu: "subtitles" | "audio" | "view"): void {
   openMenu.value = openMenu.value === menu ? null : menu;
 }
 
-function openTranslate(): void {
+async function openTranslate(): Promise<void> {
   openMenu.value = null;
+  // If the editor already has a video but no sidecar, use its first embedded
+  // subtitle track instead of making the user pick the same file again.
+  if (!editor.subtitlePath && editor.videoPath && subtitleStreams.value.length) {
+    await extractTrack(subtitleStreams.value[0]);
+  }
   modal.value = "translate";
 }
 
 function openTranscribe(): void {
   openMenu.value = null;
+  if (editor.videoPath) appStore.pendingTranscribeFile = editor.videoPath;
   modal.value = "transcribe";
 }
 
@@ -1470,6 +1479,7 @@ watch(
           />
 
           <aside class="min-w-0 space-y-3">
+            <CueInspector />
             <SubtitleTable
               v-if="layoutMode === 'timeline'"
               :selected-subtitle="selectedSubtitle"
@@ -1611,7 +1621,7 @@ watch(
           </button>
         </header>
         <div class="min-h-0 flex-1 overflow-hidden">
-          <TranslateView v-if="modal === 'translate'" />
+          <TranslateView v-if="modal === 'translate'" :initial-input="editor.subtitlePath || editor.videoPath" />
           <TranscribeView v-else-if="modal === 'transcribe'" />
           <GlossaryDialog v-else-if="modal === 'glossary'" @close="modal = null" />
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Check, Save, Trash2 } from "lucide-vue-next";
 import { useEditorStore, type EditorCue } from "../../stores/editorStore";
@@ -21,6 +21,12 @@ const editor = useEditorStore();
 const selectedRows = ref<Set<string>>(new Set());
 const selectionAnchor = ref<string | null>(null);
 const rowMenu = ref<{ x: number; y: number } | null>(null);
+const page = ref(0);
+const pageSize = 100;
+const pageCount = computed(() => Math.max(1, Math.ceil(editor.cues.length / pageSize)));
+const pageCues = computed(() =>
+  editor.cues.slice(page.value * pageSize, (page.value + 1) * pageSize)
+);
 
 const subtitleStreams = computed(() =>
   editor.media.streams.filter((stream) => stream.kind === "subtitle")
@@ -205,6 +211,21 @@ function selectAllRows(): void {
   rowMenu.value = null;
 }
 
+watch(
+  () => editor.selectedId,
+  (id) => {
+    if (!id) return;
+    const index = editor.cues.findIndex((cue) => cue.id === id);
+    if (index >= 0) page.value = Math.floor(index / pageSize);
+  }
+);
+watch(
+  () => editor.cues.length,
+  () => {
+    page.value = Math.min(page.value, pageCount.value - 1);
+  }
+);
+
 function onLanguageChange(event: Event): void {
   emit("change-subtitle", (event.target as HTMLSelectElement).value);
 }
@@ -250,7 +271,7 @@ function onLanguageChange(event: Event): void {
         </thead>
         <tbody>
           <tr
-            v-for="(cue, index) in editor.cues"
+            v-for="(cue, index) in pageCues"
             :key="cue.id"
             :class="[
               'border-t border-border/60 align-top',
@@ -264,7 +285,7 @@ function onLanguageChange(event: Event): void {
             @click="onRowClick(cue, $event)"
             @contextmenu.prevent="openRowMenu($event, cue)"
           >
-            <td class="px-2 py-1 text-text-muted">{{ index + 1 }}</td>
+            <td class="px-2 py-1 text-text-muted">{{ page * pageSize + index + 1 }}</td>
             <td class="px-1 py-1">
               <input
                 class="editor-time"
@@ -302,6 +323,11 @@ function onLanguageChange(event: Event): void {
           </tr>
         </tbody>
       </table>
+    </div>
+    <div v-if="pageCount > 1" class="flex items-center justify-between border-t border-border px-2 py-1 text-[10px] text-text-muted">
+      <button class="editor-secondary" :disabled="page === 0" @click="page = Math.max(0, page - 1)">‹</button>
+      <span>{{ page + 1 }} / {{ pageCount }}</span>
+      <button class="editor-secondary" :disabled="page >= pageCount - 1" @click="page = Math.min(pageCount - 1, page + 1)">›</button>
     </div>
 
     <div v-if="rowMenu" class="fixed inset-0 z-[90]" @click="rowMenu = null" @contextmenu.prevent="rowMenu = null">

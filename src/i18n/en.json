@@ -821,7 +821,13 @@
     "trackSub": "Subtitle",
     "trackVideo": "Video",
     "trackAudio": "Audio",
-    "noWaveformYet": "No waveform yet"
+    "noWaveformYet": "No waveform yet",
+    "cueInspector": "Selected cue",
+    "cueNumber": "#{n}",
+    "cueTextPlaceholder": "Cue text",
+    "selectCueHint": "Select a cue on the timeline or in the table to edit it.",
+    "selectedCueHint": "Edits apply to the selected cue",
+    "seekToCue": "Seek to cue start"
   },
   "languages": {
     "arabic": "Arabic",

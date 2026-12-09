@@ -12,7 +12,9 @@ const ENABLED_KEY = "subforge.glossary.enabled";
 export const useGlossaryStore = defineStore("glossary", () => {
   const entries = ref<GlossaryEntry[]>([]);
   const path = ref<string | null>(null);
-  const enabled = ref(localStorage.getItem(ENABLED_KEY) !== "0");
+  const storedEnabled =
+    typeof localStorage === "undefined" ? "1" : localStorage.getItem(ENABLED_KEY);
+  const enabled = ref(storedEnabled !== "0");
   const loading = ref(false);
   const error = ref<string | null>(null);
 
