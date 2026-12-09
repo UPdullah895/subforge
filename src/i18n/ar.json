@@ -816,8 +816,12 @@
     "timeline": "الخط الزمني",
     "classic": "التخطيط الكلاسيكي",
     "layoutMode": "التخطيط",
-    "timelineHint": "مسارات: الترجمة والفيديو والصوت",
-    "videoResizeShort": "حجم الفيديو"
+    "timelineHint": "اسحب طرف المقطع لتقصّه، اسحب المقطع لتحريكه، وانقر مرتين للمعاينة قبل بدايته بثانيتين. مرّر للتنقل.",
+    "videoResizeShort": "حجم الفيديو",
+    "trackSub": "الترجمة",
+    "trackVideo": "الفيديو",
+    "trackAudio": "الصوت",
+    "noWaveformYet": "لا توجد موجة بعد"
   },
   "languages": {
     "arabic": "العربية",

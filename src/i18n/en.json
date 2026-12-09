@@ -816,8 +816,12 @@
     "timeline": "Timeline",
     "classic": "Classic",
     "layoutMode": "Layout",
-    "timelineHint": "Tracks: subtitles, video and audio",
-    "videoResizeShort": "Video size"
+    "timelineHint": "Drag cue edges to trim, drag a cue to move it, double-click to preview 2s before it. Scroll to pan.",
+    "videoResizeShort": "Video size",
+    "trackSub": "Subtitle",
+    "trackVideo": "Video",
+    "trackAudio": "Audio",
+    "noWaveformYet": "No waveform yet"
   },
   "languages": {
     "arabic": "Arabic",

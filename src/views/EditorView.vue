@@ -97,7 +97,6 @@ let raf = 0;
 let rightDragging = false;
 let tableDragging = false;
 let tableStartY = 0;
-let tableStartHeight = 0;
 let videoStartHeight = 0;
 
 interface SyncCheckResponse {
@@ -734,7 +733,6 @@ function endRightResize(event: PointerEvent): void {
 function startTableResize(event: PointerEvent): void {
   tableDragging = true;
   tableStartY = event.clientY;
-  tableStartHeight = tableHeight.value;
   videoStartHeight = videoHeight.value;
   (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
 }
@@ -742,8 +740,9 @@ function startTableResize(event: PointerEvent): void {
 function moveTableResize(event: PointerEvent): void {
   if (!tableDragging) return;
   const delta = event.clientY - tableStartY;
+  // This divider owns only the video height. The subtitle table keeps its
+  // own height, especially in the timeline workspace.
   videoHeight.value = Math.max(150, Math.min(720, videoStartHeight + delta));
-  tableHeight.value = Math.max(130, Math.min(700, tableStartHeight - delta));
 }
 
 function endTableResize(event: PointerEvent): void {
@@ -1323,9 +1322,8 @@ watch(
               @pointermove="moveTableResize"
               @pointerup="endTableResize"
               @pointercancel="endTableResize"
-            >
-              <span class="pointer-events-none text-[9px] text-text-muted">↕ {{ t("editor.videoResizeShort") }}</span>
-            </div>
+            />
+            <div class="pointer-events-none -mt-1 text-center text-[9px] text-text-muted">↕ {{ t("editor.videoResizeShort") }}</div>
 
             <!-- Classic subtitle table -->
             <div v-if="layoutMode === 'classic'" class="overflow-hidden rounded-lg border border-border bg-bg-secondary">
