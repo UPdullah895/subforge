@@ -1,0 +1,108 @@
+import { describe, it, expect } from "vitest";
+import { mount } from "@vue/test-utils";
+import { i18n } from "../../i18n";
+import EditorToolbar from "./EditorToolbar.vue";
+
+function mountToolbar(overrides: Record<string, unknown> = {}) {
+  return mount(EditorToolbar, {
+    props: {
+      canSave: false,
+      canUndo: false,
+      canRedo: false,
+      canAddCue: false,
+      hasSelection: false,
+      canMerge: false,
+      openMenu: null,
+      panels: { video: true, waveform: true, sync: true, media: true, chapters: true },
+      layoutMode: "timeline",
+      ...overrides,
+    },
+    global: { plugins: [i18n] },
+  });
+}
+
+const byText = (w: ReturnType<typeof mountToolbar>, text: string) =>
+  w.findAll("button").find((b) => b.text().trim() === text)!;
+
+describe("EditorToolbar", () => {
+  it("disables the editing actions when there is nothing to act on", () => {
+    const w = mountToolbar();
+    expect(w.get('[title="Save the edited subtitle file"]').attributes("disabled")).toBeDefined();
+    expect(w.get('[title="Undo"]').attributes("disabled")).toBeDefined();
+    expect(w.get('[title="Redo"]').attributes("disabled")).toBeDefined();
+    expect(byText(w, "Add cue").attributes("disabled")).toBeDefined();
+    const deleteButton = w
+      .findAll("button")
+      .find((b) => b.text().trim() === "" && !b.attributes("title"))!;
+    expect(deleteButton.attributes("disabled")).toBeDefined();
+    expect(byText(w, "Start at playhead").attributes("disabled")).toBeDefined();
+    expect(byText(w, "End at playhead").attributes("disabled")).toBeDefined();
+    expect(w.get('[title="Merge the subtitle and chapters into the video without re-encoding"]').attributes("disabled")).toBeDefined();
+  });
+
+  it("enables the actions and emits their events when state allows them", async () => {
+    const w = mountToolbar({
+      canSave: true,
+      canUndo: true,
+      canRedo: true,
+      canAddCue: true,
+      hasSelection: true,
+      canMerge: true,
+    });
+    expect(w.get('[title="Save the edited subtitle file"]').attributes("disabled")).toBeUndefined();
+    await w.get('[title="Open video"]').trigger("click");
+    await w.get('[title="Open subtitle"]').trigger("click");
+    await w.get('[title="Save the edited subtitle file"]').trigger("click");
+    await w.get('[title="Undo"]').trigger("click");
+    await w.get('[title="Redo"]').trigger("click");
+    await byText(w, "Add cue").trigger("click");
+    const deleteButton = w
+      .findAll("button")
+      .find((b) => b.text().trim() === "" && !b.attributes("title"))!;
+    await deleteButton.trigger("click");
+    await byText(w, "Start at playhead").trigger("click");
+    await byText(w, "End at playhead").trigger("click");
+    await w.get('[title="Merge the subtitle and chapters into the video without re-encoding"]').trigger("click");
+
+    expect(w.emitted("open-video")).toHaveLength(1);
+    expect(w.emitted("open-subtitle")).toHaveLength(1);
+    expect(w.emitted("save")).toHaveLength(1);
+    expect(w.emitted("undo")).toHaveLength(1);
+    expect(w.emitted("redo")).toHaveLength(1);
+    expect(w.emitted("add-cue")).toHaveLength(1);
+    expect(w.emitted("delete-selected")).toHaveLength(1);
+    expect(w.emitted("set-from-playhead")).toEqual([["start"], ["end"]]);
+    expect(w.emitted("mux")).toHaveLength(1);
+  });
+
+  it("opens the menus and emits the menu actions", async () => {
+    const w = mountToolbar({ openMenu: "subtitles" });
+    await byText(w, "Subtitles").trigger("click");
+    expect(w.emitted("open-panel")).toEqual([["subtitles"]]);
+    await w.findAll("button").find((b) => b.text().includes("Auto Sync"))!.trigger("click");
+    await w.findAll("button").find((b) => b.text().includes("Clean credits & ads"))!.trigger("click");
+    await w.findAll("button").find((b) => b.text().includes("Glossary"))!.trigger("click");
+    await w.findAll("button").find((b) => b.text().includes("Translate"))!.trigger("click");
+    expect(w.emitted("open-sync")).toHaveLength(1);
+    expect(w.emitted("open-clean")).toHaveLength(1);
+    expect(w.emitted("open-glossary")).toHaveLength(1);
+    expect(w.emitted("open-translate")).toHaveLength(1);
+  });
+
+  it("emits panel, layout and close events from the view menu", async () => {
+    const w = mountToolbar({ openMenu: "view", layoutMode: "timeline" });
+    const firstCheckbox = w.findAll('input[type="checkbox"]')[0];
+    await firstCheckbox.setValue(false);
+    expect(w.emitted("update:panel")).toEqual([["video", false]]);
+    await byText(w, "Classic").trigger("click");
+    expect(w.emitted("update:layout-mode")).toEqual([["classic"]]);
+    await w.get(".fixed.inset-0.z-30").trigger("click");
+    expect(w.emitted("close-menu")).toHaveLength(1);
+  });
+
+  it("emits open-transcribe from the audio menu", async () => {
+    const w = mountToolbar({ openMenu: "audio" });
+    await w.findAll("button").find((b) => b.text().includes("Speech to Text"))!.trigger("click");
+    expect(w.emitted("open-transcribe")).toHaveLength(1);
+  });
+});

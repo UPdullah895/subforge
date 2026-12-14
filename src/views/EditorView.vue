@@ -5,28 +5,20 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   FileText,
-  Languages,
   Loader2,
   Maximize,
-  Mic,
-  Package,
   Pause,
   Play,
   Plus,
-  Redo2,
   Save,
   Scissors,
-  Settings2,
   Trash2,
-  Undo2,
   Video,
   Volume2,
   VolumeX,
-  Wand2,
   X,
   ZoomIn,
   ZoomOut,
@@ -41,6 +33,9 @@ import WaveformTimeline from "../components/editor/WaveformTimeline.vue";
 import SubtitleTable from "../components/editor/SubtitleTable.vue";
 import GlossaryDialog from "../components/editor/GlossaryDialog.vue";
 import CueInspector from "../components/editor/CueInspector.vue";
+import EditorToolbar from "../components/editor/EditorToolbar.vue";
+import CleanDialog from "../components/editor/CleanDialog.vue";
+import SyncDialog from "../components/editor/SyncDialog.vue";
 import TranslateView from "./TranslateView.vue";
 import TranscribeView from "./TranscribeView.vue";
 
@@ -801,6 +796,20 @@ function selectAllClean(value: boolean): void {
   cleanHits.value.forEach((hit) => (hit.selected = value));
 }
 
+function setCleanSelected(index: number, selected: boolean): void {
+  const hit = cleanHits.value.find((entry) => entry.index === index);
+  if (hit) hit.selected = selected;
+}
+
+function setCleanReplacement(index: number, replacement: string): void {
+  const hit = cleanHits.value.find((entry) => entry.index === index);
+  if (hit) hit.replacement = replacement;
+}
+
+function setPanel(key: keyof typeof panels, value: boolean): void {
+  panels[key] = value;
+}
+
 function applyClean(): void {
   const selected = cleanHits.value
     .filter((hit) => hit.selected)
@@ -1060,121 +1069,35 @@ watch(
     </div>
 
     <template v-else>
-      <!-- Compact toolbar -->
-      <div class="relative z-40 flex flex-wrap items-center gap-1.5 border-b border-border bg-bg-secondary px-3 py-2">
-        <button class="editor-tool" :title="t('editor.openVideo')" @click="openVideo">
-          <Video class="h-4 w-4" />
-          <span class="hidden sm:inline">{{ t("editor.openVideo") }}</span>
-        </button>
-        <button class="editor-tool" :title="t('editor.openSubtitle')" @click="openSubtitle">
-          <FileText class="h-4 w-4" />
-          <span class="hidden sm:inline">{{ t("editor.openSubtitle") }}</span>
-        </button>
-        <button
-          class="editor-tool"
-          :title="t('editor.saveSubtitlesHint')"
-          :disabled="!editor.subtitlePath && !editor.cues.length"
-          @click="saveCurrent()"
-        >
-          <Save class="h-4 w-4" />
-          <span class="hidden sm:inline">{{ t("editor.saveSubtitles") }}</span>
-        </button>
-        <span class="mx-1 h-5 w-px bg-border" />
-        <button class="editor-tool" :disabled="!editor.canUndo" :title="t('editor.undo')" @click="editor.undo">
-          <Undo2 class="h-4 w-4" />
-        </button>
-        <button class="editor-tool" :disabled="!editor.canRedo" :title="t('editor.redo')" @click="editor.redo">
-          <Redo2 class="h-4 w-4" />
-        </button>
-        <span class="mx-1 h-5 w-px bg-border" />
-        <button class="editor-tool" :disabled="!editor.videoPath && !editor.cues.length" @click="addCue">
-          <Plus class="h-4 w-4" />
-          <span class="hidden sm:inline">{{ t("editor.addCue") }}</span>
-        </button>
-        <button class="editor-tool" :disabled="!editor.selectedId" @click="deleteSelected">
-          <Trash2 class="h-4 w-4" />
-        </button>
-        <button class="editor-tool" :disabled="!editor.selectedId" @click="setFromPlayhead('start')">
-          <Scissors class="h-3.5 w-3.5" />
-          <span class="hidden md:inline">{{ t("editor.startAtPlayhead") }}</span>
-        </button>
-        <button class="editor-tool" :disabled="!editor.selectedId" @click="setFromPlayhead('end')">
-          <Scissors class="h-3.5 w-3.5 rotate-180" />
-          <span class="hidden md:inline">{{ t("editor.endAtPlayhead") }}</span>
-        </button>
-
-        <div class="ms-auto flex items-center gap-1.5">
-          <!-- Subtitles tools -->
-          <div class="relative">
-            <button class="editor-tool" :class="{ 'bg-bg-hover text-text-primary': openMenu === 'subtitles' }" @click.stop="openPanel('subtitles')">
-              <FileText class="h-4 w-4" />
-              {{ t("editor.subtitlesMenu") }}
-              <ChevronDown class="h-3 w-3" />
-            </button>
-            <div v-if="openMenu === 'subtitles'" class="editor-menu end-0 top-full mt-1 w-56">
-              <button class="editor-menu-item" @click="openSync">
-                <Wand2 class="h-4 w-4" />
-                <span><b>{{ t("editor.autoSync") }}</b><small>{{ t("editor.autoSyncHint") }}</small></span>
-              </button>
-              <button class="editor-menu-item" @click="openClean">
-                <Check class="h-4 w-4" />
-                <span><b>{{ t("editor.clean") }}</b><small>{{ t("editor.cleanHint") }}</small></span>
-              </button>
-              <button class="editor-menu-item" @click="openMenu = null; modal = 'glossary'">
-                <Check class="h-4 w-4" />
-                <span><b>{{ t("glossary.title") }}</b><small>{{ t("glossary.hint") }}</small></span>
-              </button>
-              <button class="editor-menu-item" @click="openTranslate">
-                <Languages class="h-4 w-4" />
-                <span><b>{{ t("editor.translate") }}</b><small>{{ t("editor.translateHint") }}</small></span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Audio tools -->
-          <div class="relative">
-            <button class="editor-tool" :class="{ 'bg-bg-hover text-text-primary': openMenu === 'audio' }" @click.stop="openPanel('audio')">
-              <Mic class="h-4 w-4" />
-              {{ t("editor.audioMenu") }}
-              <ChevronDown class="h-3 w-3" />
-            </button>
-            <div v-if="openMenu === 'audio'" class="editor-menu end-0 top-full mt-1 w-60">
-              <button class="editor-menu-item" @click="openTranscribe">
-                <Mic class="h-4 w-4" />
-                <span><b>{{ t("editor.speechToText") }}</b><small>{{ t("editor.speechToTextHint") }}</small></span>
-              </button>
-            </div>
-          </div>
-
-          <!-- View tools -->
-          <div class="relative">
-            <button class="editor-tool" :class="{ 'bg-bg-hover text-text-primary': openMenu === 'view' }" @click.stop="openPanel('view')">
-              <Settings2 class="h-4 w-4" />
-              {{ t("editor.viewMenu") }}
-              <ChevronDown class="h-3 w-3" />
-            </button>
-            <div v-if="openMenu === 'view'" class="editor-menu end-0 top-full mt-1 w-56">
-              <label class="editor-menu-check"><input v-model="panels.video" type="checkbox" /> {{ t("editor.panelVideo") }}</label>
-              <label class="editor-menu-check"><input v-model="panels.waveform" type="checkbox" /> {{ t("editor.panelWaveform") }}</label>
-              <label class="editor-menu-check"><input v-model="panels.sync" type="checkbox" /> {{ t("editor.panelSync") }}</label>
-              <label class="editor-menu-check"><input v-model="panels.media" type="checkbox" /> {{ t("editor.panelMedia") }}</label>
-              <label class="editor-menu-check"><input v-model="panels.chapters" type="checkbox" /> {{ t("editor.panelChapters") }}</label>
-              <div class="mt-1 border-t border-border/60 px-2 py-1.5">
-                <p class="mb-1 text-[10px] text-text-muted">{{ t("editor.layoutMode") }}</p>
-                <div class="grid grid-cols-2 gap-1">
-                  <button class="editor-secondary justify-center" :class="layoutMode === 'timeline' ? 'border-accent text-accent' : ''" @click="layoutMode = 'timeline'">{{ t("editor.timeline") }}</button>
-                  <button class="editor-secondary justify-center" :class="layoutMode === 'classic' ? 'border-accent text-accent' : ''" @click="layoutMode = 'classic'">{{ t("editor.classic") }}</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <button class="editor-tool" :disabled="!editor.videoPath || !editor.cues.length" :title="t('editor.mergeVideoHint')" @click="muxSubtitle">
-            <Package class="h-4 w-4" />
-            <span class="hidden lg:inline">{{ t("editor.mergeVideo") }}</span>
-          </button>
-        </div>
-      </div>
+      <EditorToolbar
+        :can-save="Boolean(editor.subtitlePath || editor.cues.length)"
+        :can-undo="editor.canUndo"
+        :can-redo="editor.canRedo"
+        :can-add-cue="Boolean(editor.videoPath || editor.cues.length)"
+        :has-selection="Boolean(editor.selectedId)"
+        :can-merge="Boolean(editor.videoPath && editor.cues.length)"
+        :open-menu="openMenu"
+        :panels="panels"
+        :layout-mode="layoutMode"
+        @open-video="openVideo"
+        @open-subtitle="openSubtitle"
+        @save="saveCurrent()"
+        @undo="editor.undo"
+        @redo="editor.redo"
+        @add-cue="addCue"
+        @delete-selected="deleteSelected"
+        @set-from-playhead="setFromPlayhead"
+        @open-panel="openPanel"
+        @close-menu="openMenu = null"
+        @open-sync="openSync"
+        @open-clean="openClean"
+        @open-glossary="openMenu = null; modal = 'glossary'"
+        @open-translate="openTranslate"
+        @open-transcribe="openTranscribe"
+        @update:panel="setPanel"
+        @update:layout-mode="(mode) => (layoutMode = mode)"
+        @mux="muxSubtitle"
+      />
       <div v-if="openMenu" class="fixed inset-0 z-30" @click="openMenu = null" />
 
       <div v-if="editor.error" class="flex items-center gap-2 border-b border-error/30 bg-error/10 px-4 py-2 text-xs text-error">
@@ -1420,53 +1343,7 @@ watch(
               </div>
             </div>
 
-            <!-- Timeline workspace: subtitle, video and audio tracks -->
-            <div v-else class="rounded-lg border border-border bg-bg-secondary p-3">
-              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.timeline") }}</h2>
-                <div class="flex items-center gap-1">
-                  <select
-                    v-if="audioStreams.length"
-                    class="editor-select max-w-[145px] !text-[11px]"
-                    :value="audioTrack ?? ''"
-                    :title="t('editor.audioLanguageHint')"
-                    @change="onAudioChoice"
-                  >
-                    <option value="">{{ t("editor.noAudioTrack") }}</option>
-                    <option v-for="(stream, index) in audioStreams" :key="stream.index" :value="index">
-                      {{ languageLabel(stream.language, stream.title) }}
-                    </option>
-                  </select>
-                  <button class="editor-tool" :title="t('editor.zoomOut')" @click="editor.zoom = Math.max(0.1, editor.zoom / 1.5)">
-                    <ZoomOut class="h-3.5 w-3.5" />
-                  </button>
-                  <button class="editor-tool" :title="t('editor.fit')" @click="fitZoom">{{ t("editor.fit") }}</button>
-                  <button class="editor-tool" :title="t('editor.zoomIn')" @click="editor.zoom = Math.min(editor.maxZoom, editor.zoom * 1.5)">
-                    <ZoomIn class="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-              <WaveformTimeline
-                v-if="editor.videoPath"
-                :peaks="editor.waveform?.peaks ?? []"
-                :sample-ms="editor.waveform?.sampleMs ?? 20"
-                :duration-ms="editor.durationMs"
-                :cues="editor.cues"
-                :chapters="panels.chapters ? editor.chapters : []"
-                :current-ms="editor.currentMs"
-                :selected-id="editor.selectedId"
-                :zoom="editor.zoom"
-                :video-title="videoLabel"
-                @seek="seek"
-                @select="editor.select"
-                @update-cue="editor.editCue($event.id, { startMs: $event.startMs, endMs: $event.endMs })"
-              />
-              <div v-else class="p-6 text-center text-xs text-text-muted">{{ t("editor.noVideo") }}</div>
-              <p class="mt-2 text-[10px] text-text-muted">{{ t("editor.waveformHint") }}</p>
-              <p v-if="editor.waveformLoading" class="mt-1 flex items-center gap-1.5 text-[11px] text-text-muted">
-                <Loader2 class="h-3 w-3 animate-spin" /> {{ t("editor.readingWaveform") }}
-              </p>
-            </div>
+            <div v-show="layoutMode !== 'classic'" id="editor-timeline-waveform" />
           </section>
 
           <div
@@ -1489,53 +1366,7 @@ watch(
               @change-subtitle="changeSubtitle"
               @save-as="saveCurrent(true)"
             />
-            <!-- Waveform -->
-            <div v-if="layoutMode === 'classic' && panels.waveform" class="rounded-lg border border-border bg-bg-secondary p-3">
-              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.waveform") }}</h2>
-                <div class="flex items-center gap-1">
-                  <select
-                    v-if="audioStreams.length"
-                    class="editor-select max-w-[145px] !text-[11px]"
-                    :value="audioTrack ?? ''"
-                    :title="t('editor.audioLanguageHint')"
-                    @change="onAudioChoice"
-                  >
-                    <option value="">{{ t("editor.noAudioTrack") }}</option>
-                    <option v-for="(stream, index) in audioStreams" :key="stream.index" :value="index">
-                      {{ languageLabel(stream.language, stream.title) }}
-                    </option>
-                  </select>
-                  <button class="editor-tool" :title="t('editor.zoomOut')" @click="editor.zoom = Math.max(0.1, editor.zoom / 1.5)">
-                    <ZoomOut class="h-3.5 w-3.5" />
-                  </button>
-                  <button class="editor-tool" :title="t('editor.fit')" @click="fitZoom">{{ t("editor.fit") }}</button>
-                  <button class="editor-tool" :title="t('editor.zoomIn')" @click="editor.zoom = Math.min(editor.maxZoom, editor.zoom * 1.5)">
-                    <ZoomIn class="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-              <WaveformTimeline
-                v-if="editor.videoPath"
-                :peaks="editor.waveform?.peaks ?? []"
-                :sample-ms="editor.waveform?.sampleMs ?? 20"
-                :duration-ms="editor.durationMs"
-                :cues="editor.cues"
-                :chapters="panels.chapters ? editor.chapters : []"
-                :current-ms="editor.currentMs"
-                :selected-id="editor.selectedId"
-                :zoom="editor.zoom"
-                :video-title="videoLabel"
-                @seek="seek"
-                @select="editor.select"
-                @update-cue="editor.editCue($event.id, { startMs: $event.startMs, endMs: $event.endMs })"
-              />
-              <div v-else class="p-6 text-center text-xs text-text-muted">{{ t("editor.noVideo") }}</div>
-              <p class="mt-2 text-[10px] text-text-muted">{{ t("editor.waveformHint") }}</p>
-              <p v-if="editor.waveformLoading" class="mt-1 flex items-center gap-1.5 text-[11px] text-text-muted">
-                <Loader2 class="h-3 w-3 animate-spin" /> {{ t("editor.readingWaveform") }}
-              </p>
-            </div>
+            <div v-show="layoutMode === 'classic' && panels.waveform" id="editor-classic-waveform" />
 
             <!-- Manual sync -->
             <div v-if="panels.sync" class="rounded-lg border border-border bg-bg-secondary p-3">
@@ -1601,6 +1432,55 @@ watch(
               </dl>
             </div>
           </aside>
+
+          <Teleport :to="layoutMode === 'classic' ? '#editor-classic-waveform' : '#editor-timeline-waveform'">
+            <div v-if="layoutMode !== 'classic' || panels.waveform" class="rounded-lg border border-border bg-bg-secondary p-3">
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-text-primary">{{ layoutMode === "classic" ? t("editor.waveform") : t("editor.timeline") }}</h2>
+                <div class="flex items-center gap-1">
+                  <select
+                    v-if="audioStreams.length"
+                    class="editor-select max-w-[145px] !text-[11px]"
+                    :value="audioTrack ?? ''"
+                    :title="t('editor.audioLanguageHint')"
+                    @change="onAudioChoice"
+                  >
+                    <option value="">{{ t("editor.noAudioTrack") }}</option>
+                    <option v-for="(stream, index) in audioStreams" :key="stream.index" :value="index">
+                      {{ languageLabel(stream.language, stream.title) }}
+                    </option>
+                  </select>
+                  <button class="editor-tool" :title="t('editor.zoomOut')" @click="editor.zoom = Math.max(0.1, editor.zoom / 1.5)">
+                    <ZoomOut class="h-3.5 w-3.5" />
+                  </button>
+                  <button class="editor-tool" :title="t('editor.fit')" @click="fitZoom">{{ t("editor.fit") }}</button>
+                  <button class="editor-tool" :title="t('editor.zoomIn')" @click="editor.zoom = Math.min(editor.maxZoom, editor.zoom * 1.5)">
+                    <ZoomIn class="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <WaveformTimeline
+                v-if="editor.videoPath"
+                :peaks="editor.waveform?.peaks ?? []"
+                :sample-ms="editor.waveform?.sampleMs ?? 20"
+                :duration-ms="editor.durationMs"
+                :cues="editor.cues"
+                :chapters="panels.chapters ? editor.chapters : []"
+                :current-ms="editor.currentMs"
+                :selected-id="editor.selectedId"
+                :zoom="editor.zoom"
+                :video-title="videoLabel"
+                @seek="seek"
+                @select="editor.select"
+                @update-cue="editor.editCue($event.id, { startMs: $event.startMs, endMs: $event.endMs })"
+              />
+              <div v-else class="p-6 text-center text-xs text-text-muted">{{ t("editor.noVideo") }}</div>
+              <p class="mt-2 text-[10px] text-text-muted">{{ t("editor.waveformHint") }}</p>
+              <p v-if="editor.waveformLoading" class="mt-1 flex items-center gap-1.5 text-[11px] text-text-muted">
+                <Loader2 class="h-3 w-3 animate-spin" /> {{ t("editor.readingWaveform") }}
+              </p>
+            </div>
+          </Teleport>
         </div>
       </div>
     </template>
@@ -1625,76 +1505,26 @@ watch(
           <TranscribeView v-else-if="modal === 'transcribe'" />
           <GlossaryDialog v-else-if="modal === 'glossary'" @close="modal = null" />
 
-          <div v-else-if="modal === 'clean'" class="flex h-full flex-col overflow-hidden p-3">
-            <p class="mb-2 text-xs text-text-muted">{{ t("editor.cleanHint") }}</p>
-            <div class="mb-2 flex flex-wrap items-center gap-2">
-              <button class="editor-secondary" @click="selectAllClean(true)">{{ t("editor.selectAll") }}</button>
-              <button class="editor-secondary" @click="selectAllClean(false)">{{ t("editor.clearSelection") }}</button>
-              <span class="text-[11px] text-text-muted">{{ cleanHits.filter((h) => h.selected).length }} / {{ cleanHits.length }}</span>
-            </div>
-            <div class="min-h-0 flex-1 overflow-auto rounded border border-border">
-              <table class="w-full table-fixed text-xs">
-                <thead class="sticky top-0 bg-bg-tertiary text-[11px] text-text-muted">
-                  <tr>
-                    <th class="w-8 px-2 py-1"> </th>
-                    <th class="w-28 px-1 py-1 text-start">{{ t("editor.start") }}</th>
-                    <th class="w-1/3 px-2 py-1 text-start">{{ t("editor.originalText") }}</th>
-                    <th class="px-2 py-1 text-start">{{ t("editor.replacement") }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="hit in cleanHits" :key="`${hit.index}-${hit.rule}`" class="border-t border-border/60 align-top">
-                    <td class="px-2 py-1"><input v-model="hit.selected" type="checkbox" /></td>
-                    <td class="px-1 py-1 text-text-muted" dir="ltr">{{ timeLabel(hit.startMs) }}</td>
-                    <td class="px-2 py-1" dir="auto">{{ hit.text }}</td>
-                    <td class="px-2 py-1">
-                      <input v-model="hit.replacement" class="w-full rounded border border-border bg-bg-primary px-2 py-1 text-xs" dir="auto" />
-                    </td>
-                  </tr>
-                  <tr v-if="cleanBusy">
-                    <td colspan="4" class="px-3 py-8 text-center text-text-muted"><Loader2 class="mx-auto h-4 w-4 animate-spin" /></td>
-                  </tr>
-                  <tr v-else-if="!cleanHits.length">
-                    <td colspan="4" class="px-3 py-8 text-center text-text-muted">{{ t("editor.cleanEmpty") }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <p class="mt-2 text-[11px] text-text-muted">{{ t("editor.cleanReplaceHint") }}</p>
-            <div class="mt-2 flex justify-end gap-2">
-              <button class="editor-secondary" @click="closeModal">{{ t("editor.cancel") }}</button>
-              <button class="editor-primary" :disabled="cleanBusy" @click="applyClean">{{ t("editor.confirm") }}</button>
-            </div>
-          </div>
+          <CleanDialog
+            v-else-if="modal === 'clean'"
+            :hits="cleanHits"
+            :busy="cleanBusy"
+            @select-all="selectAllClean"
+            @toggle-hit="setCleanSelected"
+            @update-replacement="setCleanReplacement"
+            @close="closeModal"
+            @apply="applyClean"
+          />
 
-          <div v-else-if="modal === 'sync'" class="flex h-full flex-col gap-3 overflow-auto p-4 text-xs">
-            <p class="text-text-muted">{{ t("editor.autoSyncHint") }}</p>
-            <p class="text-[11px] text-text-muted">{{ t("editor.autoSyncSaveHint") }}</p>
-            <div v-if="syncBusy" class="flex items-center gap-2 rounded border border-border bg-bg-secondary p-3">
-              <Loader2 class="h-4 w-4 animate-spin text-accent" />
-              <span>{{ t("editor.syncRunning") }}</span>
-            </div>
-            <div v-if="syncError" class="rounded border border-warning/40 bg-warning/10 p-3 text-warning">
-              {{ syncError }}
-            </div>
-            <div v-if="syncResult" class="space-y-2 rounded border border-border bg-bg-secondary p-3">
-              <div class="flex flex-wrap gap-3">
-                <span>{{ t("editor.verdict") }}: <b>{{ syncResult.deep?.verdict ?? syncResult.check.verdict }}</b></span>
-                <span v-if="syncShift() !== null">{{ t("editor.suggestedShift") }}: <b dir="ltr">{{ syncShift() }} ms</b></span>
-                <span v-if="syncFps()">{{ t("editor.suggestedFps") }}: <b dir="ltr">{{ syncFps()?.from }} → {{ syncFps()?.to }}</b></span>
-                <span v-if="syncResult.deep">{{ t("editor.matches") }}: {{ syncResult.deep.matches.length }}</span>
-              </div>
-              <p v-if="syncResult.deep" class="text-[11px] text-text-muted">{{ syncResult.deep.reason }}</p>
-              <ul v-if="syncResult.check.issues.length" class="list-disc ps-4 text-[11px] text-text-muted">
-                <li v-for="issue in syncResult.check.issues.slice(0, 6)" :key="issue.kind">{{ issue.message }}</li>
-              </ul>
-            </div>
-            <div class="mt-auto flex flex-wrap justify-end gap-2">
-              <button class="editor-secondary" :disabled="syncBusy" @click="closeModal">{{ t("editor.cancel") }}</button>
-              <button class="editor-primary" :disabled="syncBusy" @click="runSync">{{ t("editor.runSync") }}</button>
-              <button class="editor-primary" :disabled="syncBusy || (!syncShift() && !syncFps())" @click="applySync">{{ t("editor.applySync") }}</button>
-            </div>
-          </div>
+          <SyncDialog
+            v-else-if="modal === 'sync'"
+            :busy="syncBusy"
+            :error="syncError"
+            :result="syncResult"
+            @close="closeModal"
+            @run="runSync"
+            @apply="applySync"
+          />
         </div>
       </div>
     </div>
