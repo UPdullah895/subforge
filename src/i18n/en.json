@@ -507,7 +507,15 @@
     "tvmazeSetup": "No setup needed — TVmaze's API (https://www.tvmaze.com/api) requires no registration or key.",
     "tvmazeSecurity": "Cloud service — series/episode searches are sent to TVmaze over HTTPS. No key is ever transmitted since none is required.",
     "fixRtlPunctuation": "Fix punctuation in Arabic, Persian and Hebrew subtitles",
-    "fixRtlPunctuationHint": "Adds invisible right-to-left marks to translated lines so players don't put question marks and full stops at the wrong end. Turn off if a player shows stray boxes."
+    "fixRtlPunctuationHint": "Adds invisible right-to-left marks to translated lines so players don't put question marks and full stops at the wrong end. Turn off if a player shows stray boxes.",
+    "sections": {
+      "general": "General",
+      "translation": "Translation",
+      "providers": "Providers & keys",
+      "sources": "Sources",
+      "tools": "Tools & dependencies",
+      "updates": "Updates"
+    }
   },
   "filePicker": {
     "saveTitle": "Save as",

@@ -201,6 +201,18 @@ const targetLanguageOptions = computed(() => languageOptions.value.filter((l) =>
 
 const saved = ref(false);
 
+type SettingsSection = "general" | "translation" | "providers" | "sources" | "tools" | "updates";
+
+const sectionItems: { id: SettingsSection; labelKey: string }[] = [
+  { id: "general", labelKey: "settings.sections.general" },
+  { id: "translation", labelKey: "settings.sections.translation" },
+  { id: "providers", labelKey: "settings.sections.providers" },
+  { id: "sources", labelKey: "settings.sections.sources" },
+  { id: "tools", labelKey: "settings.sections.tools" },
+  { id: "updates", labelKey: "settings.sections.updates" },
+];
+const section = ref<SettingsSection>("general");
+
 const updateStatus = computed(() => {
   if (updateStore.checking) return t("update.checking");
   if (updateStore.available) {
@@ -339,7 +351,31 @@ onMounted(async () => {
     </div>
 
     <!-- Content -->
-    <div v-if="appStore.config" class="flex-1 overflow-auto p-6 space-y-8">
+    <!-- Content -->
+    <div v-if="appStore.config" class="flex-1 min-h-0 flex flex-col md:flex-row">
+      <nav
+        class="shrink-0 w-full md:w-56 border-b md:border-b-0 md:border-e border-border flex flex-row md:flex-col gap-1 p-2 overflow-x-auto md:overflow-y-auto"
+        :aria-label="t('settings.title')"
+      >
+        <button
+          v-for="item in sectionItems"
+          :key="item.id"
+          type="button"
+          :aria-current="section === item.id ? 'page' : undefined"
+          :class="[
+            'flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors',
+            section === item.id
+              ? 'bg-accent/10 text-accent'
+              : 'text-text-secondary hover:bg-bg-hover',
+          ]"
+          @click="section = item.id"
+        >
+          {{ t(item.labelKey) }}
+        </button>
+      </nav>
+
+      <div class="min-w-0 flex-1 overflow-auto p-6 space-y-8">
+        <section v-show="section === 'general'" class="space-y-8">
       <!-- Appearance -->
       <section class="space-y-3">
         <div class="flex items-center gap-2">
@@ -375,53 +411,9 @@ onMounted(async () => {
           </div>
         </div>
       </section>
+        </section>
 
-      <!-- Updates -->
-      <section class="space-y-3">
-        <div class="flex items-center gap-2">
-          <RefreshCw class="w-4 h-4 text-accent" />
-          <h2 class="text-sm font-semibold text-text-primary uppercase tracking-wide">{{ t("update.settingsTitle") }}</h2>
-        </div>
-        <div class="p-4 rounded-lg bg-bg-secondary border border-border space-y-3">
-          <div class="flex items-center justify-between gap-4">
-            <div class="min-w-0">
-              <p class="text-sm font-medium text-text-primary">{{ t("update.current", { version: updateStore.currentVersion }) }}</p>
-              <p v-if="updateStatus" class="text-xs text-text-secondary" data-testid="update-status">{{ updateStatus }}</p>
-              <p class="text-xs text-text-muted mt-1">{{ t("update.settingsDesc") }}</p>
-            </div>
-            <button
-              v-if="updateStore.available && updateStore.phase === 'idle'"
-              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-accent text-white text-xs font-medium hover:bg-accent-hover transition-colors shrink-0"
-              data-testid="update-install"
-              @click="updateStore.install()"
-            >
-              {{ updateStore.available.mode === "download" ? t("update.open") : t("update.install") }}
-            </button>
-            <button
-              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-bg-tertiary text-text-secondary text-xs font-medium hover:bg-bg-hover transition-colors disabled:opacity-50 shrink-0"
-              :disabled="updateStore.checking"
-              data-testid="update-check"
-              @click="updateStore.check(true)"
-            >
-              <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': updateStore.checking }" />
-              {{ updateStore.checking ? t("update.checking") : t("update.check") }}
-            </button>
-          </div>
-          <div v-if="updateStore.phase !== 'idle'" class="space-y-2">
-            <div class="h-1.5 w-full bg-bg-tertiary rounded-full overflow-hidden">
-              <div class="h-full rounded-full bg-accent transition-all duration-300" :style="{ width: `${updateStore.progress ?? 5}%` }" />
-            </div>
-            <button
-              v-if="updateStore.phase === 'ready'"
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-accent text-white text-xs font-medium hover:bg-accent-hover transition-colors"
-              @click="updateStore.restart()"
-            >
-              {{ t("update.restartNow") }}
-            </button>
-          </div>
-        </div>
-      </section>
-
+        <section v-show="section === 'translation'" class="space-y-8">
       <!-- Translation Defaults -->
       <section class="space-y-3">
         <div class="flex items-center gap-2">
@@ -493,40 +485,9 @@ onMounted(async () => {
           </label>
         </div>
       </section>
+        </section>
 
-      <DependenciesPanel />
-
-      <!-- Tool Paths -->
-      <section class="space-y-3">
-        <div class="flex items-center gap-2">
-          <Wrench class="w-4 h-4 text-accent" />
-          <h2 class="text-sm font-semibold text-text-primary uppercase tracking-wide">{{ t("settings.toolPaths") }}</h2>
-        </div>
-        <div class="p-4 rounded-lg bg-bg-secondary border border-border space-y-3">
-          <div class="flex items-center justify-between gap-3">
-            <p class="text-xs text-text-muted">
-              {{ t("settings.toolPathsDesc") }}
-            </p>
-            <button
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-bg-tertiary text-text-secondary text-xs font-medium hover:bg-bg-hover transition-colors shrink-0"
-              @click="autoDetectTools"
-            >
-              <Search class="w-3.5 h-3.5" />
-              {{ t("settings.autoDetect") }}
-            </button>
-          </div>
-          <ToolPathField
-            v-for="id in TOOL_IDS"
-            :key="id"
-            :tool-id="id"
-            :model-value="appStore.config[`${id}_path` as const]"
-            :status="statusFor(id)"
-            @update:model-value="setToolPath(id, $event)"
-            @change="onToolPathChange"
-          />
-        </div>
-      </section>
-
+        <section v-show="section === 'providers'" class="space-y-8">
       <!-- API & Providers -->
       <section class="space-y-3">
         <div class="flex items-center gap-2">
@@ -747,7 +708,9 @@ onMounted(async () => {
           </div>
         </div>
       </section>
+        </section>
 
+        <section v-show="section === 'sources'" class="space-y-8">
       <!-- Subtitle Sources -->
       <section>
         <h2 class="text-sm font-semibold text-text-primary uppercase tracking-wide">{{ t("settings.subtitleSources") }}</h2>
@@ -840,6 +803,91 @@ onMounted(async () => {
           </div>
         </div>
       </section>
+        </section>
+
+        <section v-show="section === 'tools'" class="space-y-8">
+      <DependenciesPanel />
+
+      <!-- Tool Paths -->
+      <section class="space-y-3">
+        <div class="flex items-center gap-2">
+          <Wrench class="w-4 h-4 text-accent" />
+          <h2 class="text-sm font-semibold text-text-primary uppercase tracking-wide">{{ t("settings.toolPaths") }}</h2>
+        </div>
+        <div class="p-4 rounded-lg bg-bg-secondary border border-border space-y-3">
+          <div class="flex items-center justify-between gap-3">
+            <p class="text-xs text-text-muted">
+              {{ t("settings.toolPathsDesc") }}
+            </p>
+            <button
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-bg-tertiary text-text-secondary text-xs font-medium hover:bg-bg-hover transition-colors shrink-0"
+              @click="autoDetectTools"
+            >
+              <Search class="w-3.5 h-3.5" />
+              {{ t("settings.autoDetect") }}
+            </button>
+          </div>
+          <ToolPathField
+            v-for="id in TOOL_IDS"
+            :key="id"
+            :tool-id="id"
+            :model-value="appStore.config[`${id}_path` as const]"
+            :status="statusFor(id)"
+            @update:model-value="setToolPath(id, $event)"
+            @change="onToolPathChange"
+          />
+        </div>
+      </section>
+        </section>
+
+        <section v-show="section === 'updates'" class="space-y-8">
+      <!-- Updates -->
+      <section class="space-y-3">
+        <div class="flex items-center gap-2">
+          <RefreshCw class="w-4 h-4 text-accent" />
+          <h2 class="text-sm font-semibold text-text-primary uppercase tracking-wide">{{ t("update.settingsTitle") }}</h2>
+        </div>
+        <div class="p-4 rounded-lg bg-bg-secondary border border-border space-y-3">
+          <div class="flex items-center justify-between gap-4">
+            <div class="min-w-0">
+              <p class="text-sm font-medium text-text-primary">{{ t("update.current", { version: updateStore.currentVersion }) }}</p>
+              <p v-if="updateStatus" class="text-xs text-text-secondary" data-testid="update-status">{{ updateStatus }}</p>
+              <p class="text-xs text-text-muted mt-1">{{ t("update.settingsDesc") }}</p>
+            </div>
+            <button
+              v-if="updateStore.available && updateStore.phase === 'idle'"
+              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-accent text-white text-xs font-medium hover:bg-accent-hover transition-colors shrink-0"
+              data-testid="update-install"
+              @click="updateStore.install()"
+            >
+              {{ updateStore.available.mode === "download" ? t("update.open") : t("update.install") }}
+            </button>
+            <button
+              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-bg-tertiary text-text-secondary text-xs font-medium hover:bg-bg-hover transition-colors disabled:opacity-50 shrink-0"
+              :disabled="updateStore.checking"
+              data-testid="update-check"
+              @click="updateStore.check(true)"
+            >
+              <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': updateStore.checking }" />
+              {{ updateStore.checking ? t("update.checking") : t("update.check") }}
+            </button>
+          </div>
+          <div v-if="updateStore.phase !== 'idle'" class="space-y-2">
+            <div class="h-1.5 w-full bg-bg-tertiary rounded-full overflow-hidden">
+              <div class="h-full rounded-full bg-accent transition-all duration-300" :style="{ width: `${updateStore.progress ?? 5}%` }" />
+            </div>
+            <button
+              v-if="updateStore.phase === 'ready'"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-accent text-white text-xs font-medium hover:bg-accent-hover transition-colors"
+              @click="updateStore.restart()"
+            >
+              {{ t("update.restartNow") }}
+            </button>
+          </div>
+        </div>
+      </section>
+        </section>
+      </div>
     </div>
   </div>
 </template>
