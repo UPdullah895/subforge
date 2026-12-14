@@ -604,6 +604,7 @@
   "home": {
     "title": "مرحباً بعودتك",
     "subtitle": "ورشة الترجمة الخاصة بك في لمحة.",
+    "quickEditor": "افتح المحرر",
     "quickTranslate": "ترجم ملف ترجمة",
     "quickTranscribe": "فرّغ صوتاً أو فيديو",
     "quickBatch": "أدوات الدفعات",

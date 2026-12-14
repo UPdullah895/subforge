@@ -604,6 +604,7 @@
   "home": {
     "title": "Welcome back",
     "subtitle": "Your subtitle workshop at a glance.",
+    "quickEditor": "Open the editor",
     "quickTranslate": "Translate a subtitle",
     "quickTranscribe": "Transcribe audio or video",
     "quickBatch": "Batch tools",

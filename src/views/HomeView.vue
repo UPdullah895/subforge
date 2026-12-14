@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import {
   ArrowRight,
   CheckCircle2,
+  Clapperboard,
   Coins,
   Download,
   FileText,
@@ -152,7 +153,15 @@ function onFocus(): void {
       </header>
 
       <!-- Quick actions -->
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-4">
+        <button
+          class="flex items-center gap-3 rounded-lg border border-accent bg-accent p-4 text-start text-white transition-opacity hover:opacity-90"
+          @click="app.navigate('editor')"
+        >
+          <Clapperboard class="h-5 w-5 text-white" />
+          <span class="text-sm font-medium text-white">{{ t("home.quickEditor") }}</span>
+          <ArrowRight class="ms-auto h-4 w-4 text-white rtl:rotate-180" />
+        </button>
         <button
           class="flex items-center gap-3 rounded-lg border border-border bg-bg-secondary p-4 text-start transition-colors hover:border-accent/50 hover:bg-bg-hover"
           @click="app.navigate('translate')"
