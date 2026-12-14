@@ -4,7 +4,7 @@ import { useI18n } from "vue-i18n";
 import { isTauri } from "../api/client";
 import { Minus, Square, Copy, X } from "lucide-vue-next";
 import NotificationBell from "./NotificationBell.vue";
-import { useAppStore } from "../stores/appStore";
+import { useAppStore, type ViewName } from "../stores/appStore";
 import { useEditorStore } from "../stores/editorStore";
 
 // This same frontend bundle is served plain by the Axum server in a browser
@@ -23,22 +23,20 @@ const fileName = computed(() => {
   return path ? path.split(/[\\/]/).pop() ?? path : null;
 });
 
+const viewTitleKeys: Record<ViewName, string> = {
+  home: "nav.home",
+  editor: "nav.editor",
+  subtitle: "nav.subtitles",
+  audio: "nav.audio",
+  batch: "nav.batch",
+  transcribe: "nav.speechToText",
+  translate: "nav.translate",
+  settings: "nav.settings",
+};
+
 const title = computed(() => {
   if (app.view === "home") return "SubForge";
-  const page =
-    app.view === "editor"
-      ? t("nav.editor")
-      : app.view === "subtitle"
-        ? t("nav.subtitles")
-        : app.view === "audio"
-          ? t("nav.audio")
-          : app.view === "batch"
-            ? t("nav.batch")
-            : app.view === "transcribe"
-              ? t("nav.speechToText")
-              : app.view === "translate"
-                ? t("nav.translate")
-                : t("nav.settings");
+  const page = t(viewTitleKeys[app.view]);
   const suffix = app.view === "editor" && fileName.value ? ` (${fileName.value})` : "";
   return `SubForge - ${page}${suffix}`;
 });

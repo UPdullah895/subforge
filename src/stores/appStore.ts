@@ -64,6 +64,7 @@ export const useAppStore = defineStore("app", () => {
   const theme = ref("dark");
   const language = ref<Language>("en");
   const sidebarCollapsed = ref(false);
+  const toolsGroupOpen = ref(true);
   /** The view being shown; lives here so a failure on one page can send the
    * user to the page that fixes it (e.g. a subtitle-less file → transcribe). */
   const view = ref<ViewName>("home");
@@ -138,6 +139,10 @@ export const useAppStore = defineStore("app", () => {
     sidebarCollapsed.value = !sidebarCollapsed.value;
   }
 
+  function toggleToolsGroup() {
+    toolsGroupOpen.value = !toolsGroupOpen.value;
+  }
+
   function navigate(next: ViewName) {
     view.value = next;
   }
@@ -152,6 +157,7 @@ export const useAppStore = defineStore("app", () => {
     theme,
     language,
     sidebarCollapsed,
+    toolsGroupOpen,
     view,
     pendingTranscribeFile,
     toolRegistry,
@@ -166,6 +172,7 @@ export const useAppStore = defineStore("app", () => {
     toggleTheme,
     setLanguage,
     toggleSidebar,
+    toggleToolsGroup,
     navigate,
     openInTranscribe,
   };
