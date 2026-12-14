@@ -1098,7 +1098,6 @@ watch(
         @update:layout-mode="(mode) => (layoutMode = mode)"
         @mux="muxSubtitle"
       />
-      <div v-if="openMenu" class="fixed inset-0 z-30" @click="openMenu = null" />
 
       <div v-if="editor.error" class="flex items-center gap-2 border-b border-error/30 bg-error/10 px-4 py-2 text-xs text-error">
         <AlertTriangle class="h-4 w-4 shrink-0" />

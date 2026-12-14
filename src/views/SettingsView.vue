@@ -351,11 +351,10 @@ onMounted(async () => {
     </div>
 
     <!-- Content -->
-    <!-- Content -->
     <div v-if="appStore.config" class="flex-1 min-h-0 flex flex-col md:flex-row">
       <nav
         class="shrink-0 w-full md:w-56 border-b md:border-b-0 md:border-e border-border flex flex-row md:flex-col gap-1 p-2 overflow-x-auto md:overflow-y-auto"
-        :aria-label="t('settings.title')"
+        :aria-label="t('settings.sectionsLabel')"
       >
         <button
           v-for="item in sectionItems"

@@ -114,7 +114,7 @@ const toolItems = computed(() => [
 
       <button
         v-for="item in toolItems"
-        v-show="app.toolsGroupOpen"
+        v-show="app.toolsGroupOpen || app.sidebarCollapsed"
         :key="item.id"
         :class="[
           'flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
