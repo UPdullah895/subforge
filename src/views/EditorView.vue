@@ -1280,6 +1280,7 @@ watch(
         :snapping="snapping"
         :can-split="Boolean(editor.selectedCue || editor.activeCue)"
         :can-ripple-delete="Boolean(editor.selectedId || selectedRows.size)"
+        :overrides="appStore.config?.shortcuts ?? {}"
         @open-video="openVideo"
         @open-subtitle="openSubtitle"
         @save="saveCurrent()"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { SHORTCUTS, resolveBindings } from "../../utils/shortcuts";
 import {
@@ -41,12 +42,15 @@ const props = withDefaults(
     snapping?: boolean;
     canSplit?: boolean;
     canRippleDelete?: boolean;
+    /** Saved shortcut overrides, so tooltips show what the user actually bound. */
+    overrides?: Record<string, string>;
   }>(),
   {
     tool: "select",
     snapping: true,
     canSplit: false,
     canRippleDelete: false,
+    overrides: () => ({}),
   }
 );
 
@@ -77,14 +81,14 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const bindings = resolveBindings({});
+const bindings = computed(() => resolveBindings(props.overrides ?? {}));
 const shortcutById = new Map(SHORTCUTS.map((entry) => [entry.id, entry]));
 
 function tooltip(id: string): string {
   const definition = shortcutById.get(id);
   if (!definition) return "";
   const label = t(definition.labelKey);
-  const binding = bindings.get(id) ?? definition.defaultBinding;
+  const binding = bindings.value.get(id) ?? definition.defaultBinding;
   return binding ? `${label} (${binding})` : label;
 }
 </script>
