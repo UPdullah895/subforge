@@ -105,4 +105,36 @@ describe("EditorToolbar", () => {
     await w.findAll("button").find((b) => b.text().includes("Speech to Text"))!.trigger("click");
     expect(w.emitted("open-transcribe")).toHaveLength(1);
   });
+
+  it("emits the timeline tool actions and reflects active state", async () => {
+    const w = mountToolbar({
+      tool: "razor",
+      snapping: false,
+      canSplit: true,
+      canRippleDelete: true,
+      canAddCue: true,
+    });
+    expect(w.get('[title="Razor"]').attributes("aria-pressed")).toBe("true");
+    expect(w.get('[title="Select"]').attributes("aria-pressed")).toBe("false");
+    expect(w.get('[title="Snapping off"]').attributes("aria-pressed")).toBe("false");
+    await w.get('[title="Select"]').trigger("click");
+    await w.get('[title="Razor"]').trigger("click");
+    await w.get('[title="Snapping off"]').trigger("click");
+    await w.get('[title="Split at playhead"]').trigger("click");
+    await w.get('[title="Ripple delete"]').trigger("click");
+    await w.get('[title="Add marker"]').trigger("click");
+    expect(w.emitted("update:tool")).toEqual([["select"], ["razor"]]);
+    expect(w.emitted("toggle-snapping")).toHaveLength(1);
+    expect(w.emitted("split-at-playhead")).toHaveLength(1);
+    expect(w.emitted("ripple-delete")).toHaveLength(1);
+    expect(w.emitted("add-marker")).toHaveLength(1);
+  });
+
+  it("disables the timeline editing actions when there is nothing to act on", () => {
+    const w = mountToolbar();
+    expect(w.get('[title="Snapping on"]').attributes("aria-pressed")).toBe("true");
+    expect(w.get('[title="Split at playhead"]').attributes("disabled")).toBeDefined();
+    expect(w.get('[title="Ripple delete"]').attributes("disabled")).toBeDefined();
+    expect(w.get('[title="Add marker"]').attributes("disabled")).toBeDefined();
+  });
 });

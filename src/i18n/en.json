@@ -838,7 +838,21 @@
     "cueTextPlaceholder": "Cue text",
     "selectCueHint": "Select a cue on the timeline or in the table to edit it.",
     "selectedCueHint": "Edits apply to the selected cue",
-    "seekToCue": "Seek to cue start"
+    "seekToCue": "Seek to cue start",
+    "toolSelect": "Select",
+    "toolRazor": "Razor",
+    "splitAtPlayhead": "Split at playhead",
+    "rippleDelete": "Ripple delete",
+    "snapping": "Snapping",
+    "snappingOn": "Snapping on",
+    "snappingOff": "Snapping off",
+    "markers": "Markers",
+    "addMarker": "Add marker",
+    "markerName": "Marker name",
+    "convertToChapter": "Convert to chapter",
+    "zoomToSelection": "Zoom to selection",
+    "minimap": "Overview",
+    "timelineToolsHint": "V select · C razor · Ctrl+K split · Shift+Del ripple · N snapping · M marker · J K L shuttle"
   },
   "languages": {
     "arabic": "Arabic",

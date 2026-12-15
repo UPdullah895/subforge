@@ -30,6 +30,7 @@ import { useToastStore } from "../stores/toastStore";
 import { useAppStore } from "../stores/appStore";
 import { openPath } from "../utils/openExternal";
 import WaveformTimeline from "../components/editor/WaveformTimeline.vue";
+import Timeline from "../components/editor/Timeline.vue";
 import SubtitleTable from "../components/editor/SubtitleTable.vue";
 import GlossaryDialog from "../components/editor/GlossaryDialog.vue";
 import CueInspector from "../components/editor/CueInspector.vue";
@@ -63,6 +64,11 @@ const playbackRate = ref(1);
 const videoHeight = ref(420);
 const theater = ref(false);
 const layoutMode = ref<"timeline" | "classic">("timeline");
+const timelineTool = ref<"select" | "razor">("select");
+const snapping = ref(true);
+const timelineViewport = ref<{ startMs: number; endMs: number } | null>(null);
+let shuttleRate = 1;
+let reverseStepMs = 1000;
 const openMenu = ref<"subtitles" | "audio" | "view" | null>(null);
 const modal = ref<"translate" | "transcribe" | "clean" | "sync" | "glossary" | null>(null);
 const rightWidth = ref(38);
@@ -929,6 +935,86 @@ async function muxSubtitle(): Promise<void> {
   }
 }
 
+function splitAtPlayhead(): void {
+  const target = editor.selectedCue ?? editor.activeCue;
+  if (!target) return;
+  editor.splitCue(target.id, editor.currentMs);
+}
+
+function rippleSelected(): void {
+  const ids = selectedCueIds();
+  if (!ids.length && editor.selectedId) ids.push(editor.selectedId);
+  if (!ids.length) return;
+  editor.rippleDelete(ids);
+  selectedRows.value = new Set();
+  selectionAnchor.value = null;
+  rowMenu.value = null;
+}
+
+function addMarkerAtPlayhead(): void {
+  editor.addMarker(editor.currentMs);
+}
+
+function jumpMarker(direction: -1 | 1): void {
+  const markers = [...editor.markers].sort((a, b) => a.timeMs - b.timeMs);
+  const target =
+    direction < 0
+      ? [...markers].reverse().find((marker) => marker.timeMs < editor.currentMs)
+      : markers.find((marker) => marker.timeMs > editor.currentMs);
+  if (target) seek(target.timeMs);
+}
+
+function pauseShuttle(): void {
+  shuttleRate = 1;
+  reverseStepMs = 1000;
+  video.value?.pause();
+}
+
+function shuttleForward(): void {
+  const el = video.value;
+  if (!el) return;
+  reverseStepMs = 1000;
+  if (el.paused) {
+    shuttleRate = 1;
+    void el.play();
+  } else {
+    shuttleRate = shuttleRate >= 4 ? 1 : shuttleRate * 2;
+  }
+  playbackRate.value = shuttleRate;
+  applyVolume();
+}
+
+function shuttleBackward(): void {
+  const el = video.value;
+  if (!el) return;
+  el.pause();
+  shuttleRate = 1;
+  const step = reverseStepMs;
+  reverseStepMs = reverseStepMs >= 4000 ? 1000 : reverseStepMs * 2;
+  seek(editor.currentMs - step);
+}
+
+function onTimelineZoom(value: number): void {
+  editor.zoom = Math.max(0.1, Math.min(editor.maxZoom, value));
+}
+
+function onTimelineViewport(payload: { startMs: number; endMs: number }): void {
+  timelineViewport.value = payload;
+}
+
+function zoomToSelection(): void {
+  const cue = editor.selectedCue;
+  if (!cue) return;
+  const span = Math.max(500, cue.endMs - cue.startMs);
+  const visibleSpan = timelineViewport.value
+    ? Math.max(1000, timelineViewport.value.endMs - timelineViewport.value.startMs)
+    : (900 / Math.max(0.1, editor.zoom)) * 1000;
+  editor.zoom = Math.max(
+    0.1,
+    Math.min(editor.maxZoom, editor.zoom * (visibleSpan / span))
+  );
+}
+
 function onKeydown(event: KeyboardEvent): void {
   const target = event.target as HTMLElement | null;
   const typing =
@@ -950,7 +1036,43 @@ function onKeydown(event: KeyboardEvent): void {
     return;
   }
   if (typing || modal.value) return;
-  if (event.code === "Space") {
+  const mod = event.ctrlKey || event.metaKey;
+  const plainKey = !mod && !event.altKey;
+  const lowerKey = event.key.toLowerCase();
+  if (mod && lowerKey === "k") {
+    event.preventDefault();
+    splitAtPlayhead();
+  } else if (mod && event.key === "0") {
+    event.preventDefault();
+    fitZoom();
+  } else if (event.altKey && event.key === "ArrowLeft") {
+    event.preventDefault();
+    jumpMarker(-1);
+  } else if (event.altKey && event.key === "ArrowRight") {
+    event.preventDefault();
+    jumpMarker(1);
+  } else if (plainKey && lowerKey === "v") {
+    event.preventDefault();
+    timelineTool.value = "select";
+  } else if (plainKey && lowerKey === "c") {
+    event.preventDefault();
+    timelineTool.value = "razor";
+  } else if (plainKey && lowerKey === "n") {
+    event.preventDefault();
+    snapping.value = !snapping.value;
+  } else if (plainKey && lowerKey === "m") {
+    event.preventDefault();
+    addMarkerAtPlayhead();
+  } else if (plainKey && lowerKey === "k") {
+    event.preventDefault();
+    pauseShuttle();
+  } else if (plainKey && lowerKey === "l") {
+    event.preventDefault();
+    shuttleForward();
+  } else if (plainKey && lowerKey === "j") {
+    event.preventDefault();
+    shuttleBackward();
+  } else if (event.code === "Space") {
     event.preventDefault();
     togglePlay();
   } else if (event.key.toLowerCase() === "t" && !event.ctrlKey && !event.metaKey) {
@@ -963,6 +1085,9 @@ function onKeydown(event: KeyboardEvent): void {
   } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
     event.preventDefault();
     editor.redo();
+  } else if (event.key === "Delete" && event.shiftKey) {
+    event.preventDefault();
+    rippleSelected();
   } else if (event.key === "Delete" || event.key === "Backspace") {
     event.preventDefault();
     deleteSelected();
@@ -1079,6 +1204,10 @@ watch(
         :open-menu="openMenu"
         :panels="panels"
         :layout-mode="layoutMode"
+        :tool="timelineTool"
+        :snapping="snapping"
+        :can-split="Boolean(editor.selectedCue || editor.activeCue)"
+        :can-ripple-delete="Boolean(editor.selectedId || selectedRows.size)"
         @open-video="openVideo"
         @open-subtitle="openSubtitle"
         @save="saveCurrent()"
@@ -1097,6 +1226,11 @@ watch(
         @update:panel="setPanel"
         @update:layout-mode="(mode) => (layoutMode = mode)"
         @mux="muxSubtitle"
+        @update:tool="(tool) => (timelineTool = tool)"
+        @toggle-snapping="snapping = !snapping"
+        @split-at-playhead="splitAtPlayhead"
+        @ripple-delete="rippleSelected"
+        @add-marker="addMarkerAtPlayhead"
       />
 
       <div v-if="editor.error" class="flex items-center gap-2 border-b border-error/30 bg-error/10 px-4 py-2 text-xs text-error">
@@ -1368,20 +1502,28 @@ watch(
                   </button>
                 </div>
               </div>
-              <WaveformTimeline
+              <Timeline
                 v-if="editor.videoPath"
                 :peaks="editor.waveform?.peaks ?? []"
                 :sample-ms="editor.waveform?.sampleMs ?? 20"
                 :duration-ms="editor.durationMs"
                 :cues="editor.cues"
                 :chapters="panels.chapters ? editor.chapters : []"
+                :markers="editor.markers"
                 :current-ms="editor.currentMs"
                 :selected-id="editor.selectedId"
                 :zoom="editor.zoom"
                 :video-title="videoLabel"
+                :tool="timelineTool"
+                :snapping="snapping"
                 @seek="seek"
                 @select="editor.select"
                 @update-cue="editor.editCue($event.id, { startMs: $event.startMs, endMs: $event.endMs })"
+                @split-cue="editor.splitCue($event.id, $event.atMs)"
+                @add-marker="editor.addMarker($event)"
+                @update:zoom="onTimelineZoom"
+                @zoom-to-selection="zoomToSelection"
+                @viewport-change="onTimelineViewport"
               />
               <div v-else class="p-6 text-center text-xs text-text-muted">{{ t("editor.noVideo") }}</div>
               <p class="mt-2 text-[10px] text-text-muted">{{ t("editor.waveformHint") }}</p>
@@ -1507,6 +1649,36 @@ watch(
                 </div>
               </div>
               <p v-else class="text-[11px] text-text-muted">{{ t("editor.noChapters") }}</p>
+            </div>
+
+            <!-- Markers -->
+            <div class="rounded-lg border border-border bg-bg-secondary p-3">
+              <div class="mb-2 flex items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.markers") }}</h2>
+                <button class="editor-tool !h-7" :disabled="!editor.videoPath && !editor.cues.length" @click="addMarkerAtPlayhead">
+                  <Plus class="h-3.5 w-3.5" /> {{ t("editor.addMarker") }}
+                </button>
+              </div>
+              <div v-if="editor.markers.length" class="max-h-56 space-y-1 overflow-auto">
+                <div v-for="marker in editor.markers" :key="marker.id" class="rounded border border-border/60 p-1">
+                  <div class="flex items-center gap-1.5">
+                    <input
+                      class="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-[11px] font-medium text-text-primary outline-none focus:border-accent"
+                      :value="marker.label"
+                      :placeholder="t('editor.markerName')"
+                      @change="editor.updateMarker(marker.id, { label: ($event.target as HTMLInputElement).value })"
+                    />
+                    <button class="editor-tool !h-6 !px-1" :title="t('editor.deleteSelected')" @click="editor.removeMarker(marker.id)">
+                      <X class="h-3 w-3" />
+                    </button>
+                  </div>
+                  <div class="mt-1 flex items-center gap-1 text-[10px] text-text-muted">
+                    <span dir="ltr">{{ timeLabel(marker.timeMs) }}</span>
+                    <button class="ms-auto text-accent hover:underline" @click="seek(marker.timeMs)">{{ t("editor.go") }}</button>
+                    <button class="ms-2 text-accent hover:underline" @click="editor.convertMarkerToChapter(marker.id)">{{ t("editor.convertToChapter") }}</button>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <!-- Media facts: informational only. Track selection lives above. -->

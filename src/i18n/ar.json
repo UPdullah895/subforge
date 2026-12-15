@@ -838,7 +838,21 @@
     "cueTextPlaceholder": "نص المقطع",
     "selectCueHint": "اختر مقطعاً من الخط الزمني أو الجدول لتعديله.",
     "selectedCueHint": "التعديلات تُطبق على المقطع المحدد",
-    "seekToCue": "الانتقال إلى بداية المقطع"
+    "seekToCue": "الانتقال إلى بداية المقطع",
+    "toolSelect": "تحديد",
+    "toolRazor": "شفرة",
+    "splitAtPlayhead": "تقسيم عند المؤشر",
+    "rippleDelete": "حذف مع إغلاق الفجوة",
+    "snapping": "التقاط مغناطيسي",
+    "snappingOn": "التقاط مغناطيسي مفعّل",
+    "snappingOff": "التقاط مغناطيسي متوقّف",
+    "markers": "العلامات",
+    "addMarker": "أضف علامة",
+    "markerName": "اسم العلامة",
+    "convertToChapter": "تحويل إلى فصل",
+    "zoomToSelection": "تكبير على التحديد",
+    "minimap": "نظرة عامة",
+    "timelineToolsHint": "V تحديد · C شفرة · Ctrl+K تقسيم · Shift+Del حذف مع إغلاق الفجوة · N التقاط · M علامة · J K L تقديم وتأخير"
   },
   "languages": {
     "arabic": "العربية",
