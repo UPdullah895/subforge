@@ -14,6 +14,14 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "editor.redoAlt", group: "editor", labelKey: "editor.redo", defaultBinding: "Ctrl+Y" },
   { id: "editor.delete", group: "editor", labelKey: "editor.deleteSelected", defaultBinding: "Delete" },
   { id: "editor.rippleDelete", group: "editor", labelKey: "editor.rippleDelete", defaultBinding: "Shift+Delete" },
+  { id: "editor.addCue", group: "editor", labelKey: "editor.addCue", defaultBinding: "Ctrl+Enter" },
+  { id: "editor.nudgeBack", group: "editor", labelKey: "editor.nudgeBack", defaultBinding: "Alt+Shift+ArrowLeft" },
+  { id: "editor.nudgeForward", group: "editor", labelKey: "editor.nudgeForward", defaultBinding: "Alt+Shift+ArrowRight" },
+  { id: "editor.setStartAtPlayhead", group: "editor", labelKey: "editor.setStartAtPlayhead", defaultBinding: "[" },
+  { id: "editor.setEndAtPlayhead", group: "editor", labelKey: "editor.setEndAtPlayhead", defaultBinding: "]" },
+  { id: "editor.mergeWithNext", group: "editor", labelKey: "editor.mergeWithNext", defaultBinding: "Ctrl+M" },
+  { id: "editor.prevCue", group: "editor", labelKey: "editor.prevCue", defaultBinding: "PageUp" },
+  { id: "editor.nextCue", group: "editor", labelKey: "editor.nextCue", defaultBinding: "PageDown" },
   { id: "timeline.select", group: "timeline", labelKey: "editor.toolSelect", defaultBinding: "V" },
   { id: "timeline.razor", group: "timeline", labelKey: "editor.toolRazor", defaultBinding: "C" },
   { id: "timeline.snapping", group: "timeline", labelKey: "editor.snapping", defaultBinding: "N" },
@@ -22,6 +30,8 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "timeline.prevMarker", group: "timeline", labelKey: "editor.prevMarker", defaultBinding: "Alt+ArrowLeft" },
   { id: "timeline.nextMarker", group: "timeline", labelKey: "editor.nextMarker", defaultBinding: "Alt+ArrowRight" },
   { id: "timeline.zoomFit", group: "timeline", labelKey: "editor.fit", defaultBinding: "Ctrl+0" },
+  { id: "timeline.zoomIn", group: "timeline", labelKey: "editor.zoomIn", defaultBinding: "Ctrl+=" },
+  { id: "timeline.zoomOut", group: "timeline", labelKey: "editor.zoomOut", defaultBinding: "Ctrl+-" },
   { id: "video.playPause", group: "video", labelKey: "video.playPause", defaultBinding: "Space" },
   { id: "video.shuttleBack", group: "video", labelKey: "video.shuttleBack", defaultBinding: "J" },
   { id: "video.shuttleStop", group: "video", labelKey: "video.shuttleStop", defaultBinding: "K" },
@@ -33,6 +43,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "video.volumeUp", group: "video", labelKey: "video.volumeUp", defaultBinding: "ArrowUp" },
   { id: "video.volumeDown", group: "video", labelKey: "video.volumeDown", defaultBinding: "ArrowDown" },
   { id: "video.toggleOverlay", group: "video", labelKey: "video.toggleOverlay", defaultBinding: "T" },
+  { id: "general.openSettings", group: "general", labelKey: "editor.openSettings", defaultBinding: "Ctrl+," },
 ];
 
 const BARE_MODIFIERS = new Set(["Control", "Shift", "Alt", "Meta"]);

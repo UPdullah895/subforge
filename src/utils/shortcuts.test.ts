@@ -84,4 +84,39 @@ describe("shortcuts", () => {
       "Ctrl+K"
     );
   });
+
+  it("includes the task 6 actions with their defaults and groups", () => {
+    const expected: Array<[string, string, string]> = [
+      ["editor.addCue", "editor", "Ctrl+Enter"],
+      ["editor.nudgeBack", "editor", "Alt+Shift+ArrowLeft"],
+      ["editor.nudgeForward", "editor", "Alt+Shift+ArrowRight"],
+      ["editor.setStartAtPlayhead", "editor", "["],
+      ["editor.setEndAtPlayhead", "editor", "]"],
+      ["editor.mergeWithNext", "editor", "Ctrl+M"],
+      ["editor.prevCue", "editor", "PageUp"],
+      ["editor.nextCue", "editor", "PageDown"],
+      ["timeline.zoomIn", "timeline", "Ctrl+="],
+      ["timeline.zoomOut", "timeline", "Ctrl+-"],
+      ["general.openSettings", "general", "Ctrl+,"],
+    ];
+    for (const [id, group, binding] of expected) {
+      const definition = SHORTCUTS.find((entry) => entry.id === id);
+      expect(definition?.group).toBe(group);
+      expect(definition?.defaultBinding).toBe(binding);
+    }
+    expect(SHORTCUTS.filter((entry) => entry.id === "editor.delete")).toHaveLength(1);
+    expect(SHORTCUTS.some((entry) => entry.id === "editor.findReplace")).toBe(false);
+  });
+
+  it("builds bindings for punctuation and paging keys", () => {
+    expect(bindingFromEvent(keyEvent("[", { altKey: true }))).toBe("Alt+[");
+    expect(bindingFromEvent(keyEvent("PageDown"))).toBe("PageDown");
+    expect(bindingFromEvent(keyEvent("=", { ctrlKey: true }))).toBe("Ctrl+=");
+    expect(matchesBinding(keyEvent(",", { ctrlKey: true }), "Ctrl+,")).toBe(true);
+  });
+
+  it("flags a new action that reuses an existing binding", () => {
+    const bindings = resolveBindings({ "editor.save": "Ctrl+Z" });
+    expect(findConflicts(bindings)).toEqual([["editor.save", "editor.undo"]]);
+  });
 });

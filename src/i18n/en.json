@@ -591,12 +591,27 @@
       "stdioHint": "In stdio mode your MCP client starts the server itself. Use the configuration below.",
       "securityNote": "The HTTP endpoint has no authentication and its tools can write files. Run it only on a machine you trust."
     },
+    "shortcuts": {
+      "title": "Keyboard shortcuts",
+      "desc": "Click a shortcut, then press the new key combination.",
+      "record": "Press keys…",
+      "reset": "Reset",
+      "resetAll": "Reset all",
+      "conflict": "Already used by {action}",
+      "group": {
+        "general": "General",
+        "editor": "Editor",
+        "timeline": "Timeline",
+        "video": "Video playback"
+      }
+    },
     "sections": {
       "general": "General",
       "translation": "Translation",
       "providers": "Providers & keys",
       "sources": "Sources",
       "tools": "Tools & dependencies",
+      "shortcuts": "Shortcuts",
       "mcp": "MCP",
       "updates": "Updates"
     }
@@ -945,6 +960,13 @@
     "mergeWithNext": "Merge with next",
     "prevMarker": "Previous marker",
     "nextMarker": "Next marker",
+    "nudgeBack": "Nudge cue back",
+    "nudgeForward": "Nudge cue forward",
+    "setStartAtPlayhead": "Set start at playhead",
+    "setEndAtPlayhead": "Set end at playhead",
+    "prevCue": "Previous cue",
+    "nextCue": "Next cue",
+    "openSettings": "Open settings",
     "loadWarnings": "{count} note(s) about this file",
     "warningEncoding": "Decoded from {encoding}",
     "warningBom": "The file starts with a byte-order mark",

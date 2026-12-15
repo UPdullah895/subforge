@@ -108,6 +108,9 @@ pub struct AppConfig {
     /// Cleaner rule names to skip: link, email, handle, credit, custom.
     #[serde(default)]
     pub clean_disabled_rules: Vec<String>,
+    /// Keyboard shortcut overrides: action id -> key binding.
+    #[serde(default)]
+    pub shortcuts: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for AppConfig {
@@ -149,6 +152,7 @@ impl Default for AppConfig {
             editor_seek_lead_ms: default_editor_seek_lead_ms(),
             clean_patterns: Vec::new(),
             clean_disabled_rules: Vec::new(),
+            shortcuts: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -597,5 +601,21 @@ mod tests {
         let old: AppConfig = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
         assert!(old.clean_patterns.is_empty());
         assert!(old.clean_disabled_rules.is_empty());
+    }
+
+    #[test]
+    fn shortcuts_round_trip_through_the_config() {
+        let mut cfg = AppConfig::default();
+        assert!(cfg.shortcuts.is_empty());
+        cfg.shortcuts
+            .insert("editor.save".into(), "Ctrl+U".into());
+        let json = serde_json::to_string(&cfg).unwrap();
+        let back: AppConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            back.shortcuts.get("editor.save").map(String::as_str),
+            Some("Ctrl+U")
+        );
+        let old: AppConfig = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert!(old.shortcuts.is_empty());
     }
 }

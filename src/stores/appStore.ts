@@ -42,6 +42,7 @@ export interface AppConfig {
   editor_seek_lead_ms?: number;
   clean_patterns?: string[];
   clean_disabled_rules?: string[];
+  shortcuts?: Record<string, string>;
 }
 
 export interface ToolInfo {

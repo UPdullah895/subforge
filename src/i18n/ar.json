@@ -591,12 +591,27 @@
       "stdioHint": "في وضع stdio يشغّل عميل MCP الخادم بنفسه. استخدم الإعداد أدناه.",
       "securityNote": "نقطة نهاية HTTP بلا مصادقة وأدواتها تستطيع الكتابة في الملفات. شغّلها على جهاز تثق به فقط."
     },
+    "shortcuts": {
+      "title": "اختصارات لوحة المفاتيح",
+      "desc": "اضغط على اختصار ثم اضغط المجموعة الجديدة.",
+      "record": "اضغط المفاتيح…",
+      "reset": "إعادة تعيين",
+      "resetAll": "إعادة تعيين الكل",
+      "conflict": "مستخدم بالفعل لـ {action}",
+      "group": {
+        "general": "عام",
+        "editor": "المحرر",
+        "timeline": "الخط الزمني",
+        "video": "تشغيل الفيديو"
+      }
+    },
     "sections": {
       "general": "عام",
       "translation": "الترجمة",
       "providers": "المزوّدون والمفاتيح",
       "sources": "المصادر",
       "tools": "الأدوات والاعتماديات",
+      "shortcuts": "الاختصارات",
       "mcp": "MCP",
       "updates": "التحديثات"
     }
@@ -945,6 +960,13 @@
     "mergeWithNext": "دمج مع التالي",
     "prevMarker": "العلامة السابقة",
     "nextMarker": "العلامة التالية",
+    "nudgeBack": "إزاحة المقطع للخلف",
+    "nudgeForward": "إزاحة المقطع للأمام",
+    "setStartAtPlayhead": "تعيين البداية عند المؤشر",
+    "setEndAtPlayhead": "تعيين النهاية عند المؤشر",
+    "prevCue": "المقطع السابق",
+    "nextCue": "المقطع التالي",
+    "openSettings": "فتح الإعدادات",
     "loadWarnings": "{count} ملاحظة حول هذا الملف",
     "warningEncoding": "تم فك التشفير من {encoding}",
     "warningBom": "يبدأ الملف بعلامة ترتيب البايت",

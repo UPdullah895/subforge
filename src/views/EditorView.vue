@@ -1000,6 +1000,28 @@ function jumpMarker(direction: -1 | 1): void {
   if (target) seek(target.timeMs);
 }
 
+function stepCue(direction: -1 | 1): void {
+  const sorted = [...editor.cues].sort(
+    (a, b) => a.startMs - b.startMs || a.endMs - b.endMs
+  );
+  if (!sorted.length) return;
+  const selectedIndex = editor.selectedId
+    ? sorted.findIndex((cue) => cue.id === editor.selectedId)
+    : -1;
+  let target: EditorCue | undefined;
+  if (selectedIndex >= 0) {
+    target = sorted[selectedIndex + direction];
+  } else if (direction < 0) {
+    target = [...sorted].reverse().find((cue) => cue.startMs < editor.currentMs);
+  } else {
+    target = sorted.find((cue) => cue.startMs > editor.currentMs);
+  }
+  if (!target) return;
+  editor.select(target.id);
+  const leadIn = appStore.config?.editor_seek_lead_ms ?? 500;
+  seek(Math.max(0, target.startMs - leadIn));
+}
+
 function pauseShuttle(): void {
   shuttleRate = 1;
   reverseStepMs = 1000;
@@ -1052,7 +1074,7 @@ function zoomToSelection(): void {
 }
 
 const actionByBinding = computed(() => {
-  const bindings = resolveBindings({});
+  const bindings = resolveBindings(appStore.config?.shortcuts ?? {});
   const map = new Map<string, string>();
   for (const definition of SHORTCUTS) {
     const binding = bindings.get(definition.id);
@@ -1070,6 +1092,20 @@ const ACTIONS: Record<string, () => void> = {
   "editor.redoAlt": () => editor.redo(),
   "editor.delete": deleteAction,
   "editor.rippleDelete": rippleSelected,
+  "editor.addCue": addCue,
+  "editor.nudgeBack": () => {
+    if (editor.selectedId) editor.shiftCues([editor.selectedId], -100);
+  },
+  "editor.nudgeForward": () => {
+    if (editor.selectedId) editor.shiftCues([editor.selectedId], 100);
+  },
+  "editor.setStartAtPlayhead": () => setFromPlayhead("start"),
+  "editor.setEndAtPlayhead": () => setFromPlayhead("end"),
+  "editor.mergeWithNext": () => {
+    if (editor.selectedId) editor.mergeWithNext(editor.selectedId);
+  },
+  "editor.prevCue": () => stepCue(-1),
+  "editor.nextCue": () => stepCue(1),
   "timeline.select": () => {
     timelineTool.value = "select";
   },
@@ -1084,6 +1120,12 @@ const ACTIONS: Record<string, () => void> = {
   "timeline.prevMarker": () => jumpMarker(-1),
   "timeline.nextMarker": () => jumpMarker(1),
   "timeline.zoomFit": fitZoom,
+  "timeline.zoomIn": () => {
+    editor.zoom = Math.min(editor.maxZoom, editor.zoom * 1.5);
+  },
+  "timeline.zoomOut": () => {
+    editor.zoom = Math.max(0.1, editor.zoom / 1.5);
+  },
   "video.playPause": togglePlay,
   "video.shuttleBack": shuttleBackward,
   "video.shuttleStop": pauseShuttle,
@@ -1105,6 +1147,7 @@ const ACTIONS: Record<string, () => void> = {
   "video.toggleOverlay": () => {
     showOverlay.value = !showOverlay.value;
   },
+  "general.openSettings": () => appStore.navigate("settings"),
 };
 
 function onKeydown(event: KeyboardEvent): void {
