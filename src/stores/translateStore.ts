@@ -168,6 +168,7 @@ export const useTranslateStore = defineStore("translate", () => {
       if (!cfg) return;
       hydrating = true;
       if (cfg.ollama_base_url) ollamaHost.value = cfg.ollama_base_url;
+      selectedOllamaModel.value = cfg.ollama_model ?? "";
       if (cfg.libretranslate_base_url) libreHost.value = cfg.libretranslate_base_url;
       if (cfg.deepl_api_key) deeplKey.value = cfg.deepl_api_key;
       deeplPro.value = cfg.deepl_pro ?? false;
@@ -186,6 +187,7 @@ export const useTranslateStore = defineStore("translate", () => {
   watch(
     [
       ollamaHost,
+      selectedOllamaModel,
       libreHost,
       deeplKey,
       deeplPro,
@@ -200,6 +202,7 @@ export const useTranslateStore = defineStore("translate", () => {
     async () => {
       if (hydrating || !appStore.config) return;
       appStore.config.ollama_base_url = ollamaHost.value;
+      appStore.config.ollama_model = selectedOllamaModel.value || undefined;
       appStore.config.libretranslate_base_url = libreHost.value;
       appStore.config.deepl_api_key = deeplKey.value;
       appStore.config.deepl_pro = deeplPro.value;

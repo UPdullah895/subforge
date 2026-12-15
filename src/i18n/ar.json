@@ -279,7 +279,18 @@
     },
     "foundOnline": "تم العثور عليها في {source}",
     "foundOnlineTiming": "تم العثور عليها في {source} — قد يكون التوقيت غير متطابق ({verdict})",
-    "skippedAfterFatal": "لم يبدأ: الملف السابق توقّف بخطأ لا تُجديه إعادة المحاولة."
+    "skippedAfterFatal": "لم يبدأ: الملف السابق توقّف بخطأ لا تُجديه إعادة المحاولة.",
+    "ollamaDown": "Ollama لا يعمل على {host}. شغّله ثم اضغط تحديث."
+  },
+  "batchJobs": {
+    "title": "المهام الجماعية",
+    "overall": "التقدّم الإجمالي",
+    "cancelAll": "إلغاء الكل",
+    "clearFinished": "مسح المكتملة",
+    "retry": "إعادة المحاولة",
+    "open": "المهام الجماعية",
+    "none": "لا توجد مهام جماعية بعد.",
+    "activeCount": "{count} قيد التنفيذ"
   },
   "transcribe": {
     "title": "تحويل الكلام إلى نص",

@@ -31,6 +31,7 @@ export interface AppConfig {
   google_translate_api_key?: string;
   subsource_api_key?: string;
   ollama_base_url?: string;
+  ollama_model?: string;
   libretranslate_base_url?: string;
   search_online_before_translate?: boolean;
   fix_rtl_punctuation?: boolean;

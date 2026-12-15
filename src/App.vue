@@ -17,6 +17,7 @@ import DependencyBanner from "./components/DependencyBanner.vue";
 import UpdateBanner from "./components/UpdateBanner.vue";
 import WebFilePicker from "./components/WebFilePicker.vue";
 import ResizeHandles from "./components/ResizeHandles.vue";
+import BatchJobsPanel from "./components/BatchJobsPanel.vue";
 import AppSidebar from "./components/AppSidebar.vue";
 import HomeView from "./views/HomeView.vue";
 import EditorView from "./views/EditorView.vue";
@@ -134,6 +135,7 @@ onUnmounted(() => {
     <DependencyBanner />
     <UpdateBanner />
     <DependencyDialog />
+    <BatchJobsPanel />
     <div class="flex flex-1 min-h-0">
       <AppSidebar :current="currentView" @navigate="appStore.navigate($event)" />
       <main class="flex-1 min-w-0 overflow-hidden">

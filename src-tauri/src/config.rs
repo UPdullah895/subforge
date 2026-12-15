@@ -81,6 +81,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub subsource_api_key: Option<String>,
     pub ollama_base_url: Option<String>,
+    #[serde(default)]
+    pub ollama_model: Option<String>,
     pub libretranslate_base_url: Option<String>,
     #[serde(default = "default_search_online_before_translate")]
     pub search_online_before_translate: bool,
@@ -130,6 +132,7 @@ impl Default for AppConfig {
             google_translate_api_key: None,
             subsource_api_key: None,
             ollama_base_url: None,
+            ollama_model: None,
             libretranslate_base_url: None,
             search_online_before_translate: default_search_online_before_translate(),
             fix_rtl_punctuation: true,

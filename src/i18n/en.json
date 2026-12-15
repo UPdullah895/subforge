@@ -279,7 +279,18 @@
     },
     "foundOnline": "Found on {source}",
     "foundOnlineTiming": "Found on {source} — timing may be off ({verdict})",
-    "skippedAfterFatal": "Not started: the previous file stopped with an error no retry can fix."
+    "skippedAfterFatal": "Not started: the previous file stopped with an error no retry can fix.",
+    "ollamaDown": "Ollama is not running at {host}. Start it and press refresh."
+  },
+  "batchJobs": {
+    "title": "Batch jobs",
+    "overall": "Overall progress",
+    "cancelAll": "Cancel all",
+    "clearFinished": "Clear finished",
+    "retry": "Retry",
+    "open": "Batch jobs",
+    "none": "No batch jobs yet.",
+    "activeCount": "{count} running"
   },
   "transcribe": {
     "title": "Speech to Text",
