@@ -158,6 +158,8 @@ export const useSubtitleSourcesStore = defineStore("subtitleSources", () => {
   const SOURCE_ERROR_HINT_KEYS: Record<string, string> = {
     invalid_key: "settings.sourceErrors.invalid_key",
     invalid_credentials: "settings.sourceErrors.invalid_credentials",
+    unauthorized: "settings.sourceErrors.unauthorized",
+    forbidden: "settings.sourceErrors.forbidden",
     bad_request: "settings.sourceErrors.bad_request",
     rate_limited: "settings.sourceErrors.rate_limited",
     unreachable: "settings.sourceErrors.unreachable",

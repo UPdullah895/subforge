@@ -6,8 +6,11 @@ use subforge_subtitle_sources::SourceError;
 fn source_error_to_test_error(err: &SourceError) -> String {
     let (code, detail) = match err {
         SourceError::BadRequest(message) => ("bad_request", message.clone()),
-        SourceError::Unauthorized(message) => ("invalid_credentials", message.clone()),
-        SourceError::Forbidden(message) => ("invalid_key", message.clone()),
+        // A 401 or 403 does not say whether the key or the credentials were at
+        // fault, so the code stays neutral and the provider's own message is
+        // what the user reads.
+        SourceError::Unauthorized(message) => ("unauthorized", message.clone()),
+        SourceError::Forbidden(message) => ("forbidden", message.clone()),
         SourceError::RateLimited => ("rate_limited", "rate limited".to_string()),
         SourceError::Http(e) => ("unreachable", e.to_string()),
         SourceError::Server(status, message) => (
@@ -18,7 +21,7 @@ fn source_error_to_test_error(err: &SourceError) -> String {
                 message.clone()
             },
         ),
-        SourceError::NotFound => ("bad_request", "HTTP 404 Not Found".to_string()),
+        SourceError::NotFound => ("bad_request", String::new()),
         SourceError::FileTooSmall => ("bad_request", "file too small to hash".to_string()),
         SourceError::Io(e) => ("unreachable", e.to_string()),
         SourceError::Zip(message) => ("server_error", message.clone()),
@@ -180,9 +183,8 @@ pub async fn test_provider_config(
                     let status = resp.status();
                     let err = subforge_subtitle_sources::error_from_response(resp).await;
                     let (code, detail) = match &err {
-                        SourceError::Unauthorized(message) | SourceError::Forbidden(message) => {
-                            ("invalid_key", message.clone())
-                        }
+                        SourceError::Unauthorized(message) => ("unauthorized", message.clone()),
+                        SourceError::Forbidden(message) => ("forbidden", message.clone()),
                         SourceError::RateLimited => ("rate_limited", "rate limited".to_string()),
                         SourceError::NotFound => ("unreachable", format!("HTTP {status}")),
                         SourceError::BadRequest(message) | SourceError::Server(_, message) => {

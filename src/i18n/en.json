@@ -515,6 +515,8 @@
     "sourceErrors": {
       "invalid_key": "The API key was rejected.",
       "invalid_credentials": "The username or password was rejected.",
+      "unauthorized": "The API key or the credentials were rejected.",
+      "forbidden": "The provider refused the request.",
       "bad_request": "The provider rejected the request.",
       "rate_limited": "Too many requests — wait a few minutes and try again.",
       "unreachable": "Could not reach the provider. Check your connection.",
