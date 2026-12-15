@@ -391,6 +391,7 @@ async function startPipeline() {
 
   for (let index = 0; index < fileJobs.value.length; index += 1) {
     const job = fileJobs.value[index];
+    let searchFailureReason: string | undefined;
     if (subtitleSourcesStore.searchEnabled()) {
       job.stage = "searching";
       const metadata = batchStore.resolvedMetadata[job.path];
@@ -440,6 +441,9 @@ async function startPipeline() {
             batchStore.upsertExternalSub(job.path, job.lang, "ok");
             continue;
           }
+          if (result.status === "not_found" && result.reason) {
+            searchFailureReason = result.reason;
+          }
         } catch {
           // Search failures fall through to translation — never block the
           // pipeline on a source being down.
@@ -450,7 +454,7 @@ async function startPipeline() {
     const trackId = findSubtitleTrack(job.path);
     if (trackId === null) {
       job.stage = "error";
-      job.message = t("autoTranslate.noSubtitleTrackUseTranscribe");
+      job.message = searchFailureReason ?? t("autoTranslate.noSubtitleTrackUseTranscribe");
       job.needsTranscription = true;
       continue;
     }

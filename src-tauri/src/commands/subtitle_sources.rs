@@ -18,7 +18,7 @@ const SUBSOURCE_API_KEY: &str = match option_env!("SUBFORGE_SUBSOURCE_API_KEY") 
 const USER_AGENT: &str = concat!("SubForge v", env!("CARGO_PKG_VERSION"));
 
 /// The user's Subsource key when set, otherwise the build-time fallback.
-fn resolve_subsource_key() -> String {
+pub(crate) fn resolve_subsource_key() -> String {
     AppConfig::load()
         .subsource_api_key
         .filter(|k| !k.trim().is_empty())
@@ -48,7 +48,10 @@ pub enum OnlineSubtitleSearchResponse {
         #[serde(skip_serializing_if = "Option::is_none")]
         sync_verdict: Option<String>,
     },
-    NotFound,
+    NotFound {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -95,7 +98,9 @@ pub async fn search_online_subtitle(
                 sync_verdict,
             })
         }
-        SubtitleSearchResult::NotFound => Ok(OnlineSubtitleSearchResponse::NotFound),
+        SubtitleSearchResult::NotFound { reason } => {
+            Ok(OnlineSubtitleSearchResponse::NotFound { reason })
+        }
     }
 }
 
@@ -255,6 +260,7 @@ pub async fn check_subsource_status() -> Result<SubsourceStatus, String> {
             subforge_subtitle_sources::subsource::DEFAULT_BASE_URL
         ))
         .header("X-API-Key", &key)
+        .header("User-Agent", USER_AGENT)
         .query(&[("searchType", "text"), ("q", "ping")])
         .send()
         .await;

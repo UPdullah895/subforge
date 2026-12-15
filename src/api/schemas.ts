@@ -220,6 +220,6 @@ export const commandSchemas: Record<string, z.ZodTypeAny> = {
       matched_via: z.string(),
       sync_verdict: z.string().nullish(),
     }),
-    z.looseObject({ status: z.literal("not_found") }),
+    z.looseObject({ status: z.literal("not_found"), reason: z.string().optional() }),
   ]),
 };

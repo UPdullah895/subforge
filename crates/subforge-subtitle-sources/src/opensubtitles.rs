@@ -40,6 +40,26 @@ pub const DEFAULT_BASE_URL: &str = "https://api.opensubtitles.com/api/v1";
 #[derive(Debug, Clone, Deserialize)]
 pub struct LoginResult {
     pub token: String,
+    #[serde(default)]
+    pub base_url: Option<String>,
+}
+
+/// `api.opensubtitles.com` or `https://api.opensubtitles.com/api/v1` → `https://…/api/v1`.
+pub fn api_root_from_login(field: &str) -> Option<String> {
+    let trimmed = field.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let with_scheme = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
+    } else {
+        format!("https://{trimmed}")
+    };
+    if with_scheme.ends_with("/api/v1") {
+        Some(with_scheme)
+    } else {
+        Some(format!("{with_scheme}/api/v1"))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -84,11 +104,12 @@ pub async fn login(
         .post(format!("{base_url}/login"))
         .header("Api-Key", &creds.api_key)
         .header("User-Agent", user_agent)
+        .header("Accept", "application/json")
         .header("Content-Type", "application/json")
         .json(&serde_json::json!({ "username": creds.username, "password": creds.password }))
         .send()
         .await?;
-    check_status(&resp)?;
+    let resp = check_status(resp).await?;
     Ok(resp.json::<LoginResult>().await?)
 }
 
@@ -104,6 +125,7 @@ pub async fn search_by_hash(
         .get(format!("{base_url}/subtitles"))
         .header("Api-Key", api_key)
         .header("User-Agent", user_agent)
+        .header("Accept", "application/json")
         .query(&[("moviehash", moviehash), ("languages", language)])
         .send()
         .await?;
@@ -140,6 +162,7 @@ pub async fn search_by_title(
         .get(format!("{base_url}/subtitles"))
         .header("Api-Key", api_key)
         .header("User-Agent", user_agent)
+        .header("Accept", "application/json")
         .query(&params)
         .send()
         .await?;
@@ -159,31 +182,33 @@ pub async fn download(
         .header("Api-Key", api_key)
         .header("Authorization", format!("Bearer {jwt}"))
         .header("User-Agent", user_agent)
+        .header("Accept", "application/json")
         .header("Content-Type", "application/json")
         .json(&serde_json::json!({ "file_id": file_id }))
         .send()
         .await?;
-    check_status(&resp)?;
+    let resp = check_status(resp).await?;
     let body: DownloadResponse = resp.json().await?;
 
-    let srt_resp = client.get(&body.link).send().await?;
-    check_status(&srt_resp)?;
+    let srt_resp = client
+        .get(&body.link)
+        .header("User-Agent", user_agent)
+        .send()
+        .await?;
+    let srt_resp = check_status(srt_resp).await?;
     Ok(srt_resp.text().await?)
 }
 
-fn check_status(resp: &reqwest::Response) -> Result<(), SourceError> {
-    match resp.status() {
-        s if s.is_success() => Ok(()),
-        reqwest::StatusCode::TOO_MANY_REQUESTS => Err(SourceError::RateLimited),
-        reqwest::StatusCode::UNAUTHORIZED => {
-            Err(SourceError::Unauthorized("OpenSubtitles rejected the request".into()))
-        }
-        other => Err(SourceError::Unauthorized(format!("HTTP {other}"))),
+async fn check_status(resp: reqwest::Response) -> Result<reqwest::Response, SourceError> {
+    if resp.status().is_success() {
+        Ok(resp)
+    } else {
+        Err(crate::error_from_response(resp).await)
     }
 }
 
 async fn parse_search_response(resp: reqwest::Response) -> Result<Vec<SubtitleMatch>, SourceError> {
-    check_status(&resp)?;
+    let resp = check_status(resp).await?;
     let body: SearchResponse = resp.json().await?;
     Ok(body
         .data
@@ -328,6 +353,76 @@ mod client_tests {
             .await
             .unwrap();
         assert!(text.contains("Hello"));
+    }
+
+    #[tokio::test]
+    async fn login_maps_400_with_json_body_to_bad_request() {
+        let mut server = mockito::Server::new_async().await;
+        let _m = server
+            .mock("POST", "/login")
+            .with_status(400)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"message":"Invalid username or password"}"#)
+            .create_async()
+            .await;
+
+        let client = reqwest::Client::new();
+        let result = login(&client, &server.url(), &test_creds(), "SubForge v0.1").await;
+        match result {
+            Err(SourceError::BadRequest(message)) => {
+                assert_eq!(message, "Invalid username or password");
+            }
+            other => panic!("expected BadRequest, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn login_maps_403_to_forbidden() {
+        let mut server = mockito::Server::new_async().await;
+        let _m = server
+            .mock("POST", "/login")
+            .with_status(403)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"message":"Forbidden"}"#)
+            .create_async()
+            .await;
+
+        let client = reqwest::Client::new();
+        let result = login(&client, &server.url(), &test_creds(), "SubForge v0.1").await;
+        assert!(matches!(result, Err(SourceError::Forbidden(_))));
+    }
+
+    #[tokio::test]
+    async fn login_maps_500_to_server() {
+        let mut server = mockito::Server::new_async().await;
+        let _m = server
+            .mock("POST", "/login")
+            .with_status(500)
+            .with_body("upstream exploded")
+            .create_async()
+            .await;
+
+        let client = reqwest::Client::new();
+        let result = login(&client, &server.url(), &test_creds(), "SubForge v0.1").await;
+        match result {
+            Err(SourceError::Server(500, message)) => {
+                assert_eq!(message, "upstream exploded");
+            }
+            other => panic!("expected Server, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn api_root_from_login_accepts_bare_host_and_full_url() {
+        assert_eq!(
+            api_root_from_login("api.opensubtitles.com").as_deref(),
+            Some("https://api.opensubtitles.com/api/v1")
+        );
+        assert_eq!(
+            api_root_from_login("https://api.opensubtitles.com/api/v1").as_deref(),
+            Some("https://api.opensubtitles.com/api/v1")
+        );
+        assert_eq!(api_root_from_login("  "), None);
     }
 }
 

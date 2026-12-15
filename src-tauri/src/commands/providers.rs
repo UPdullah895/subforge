@@ -1,16 +1,42 @@
 use crate::config::AppConfig;
 use subforge_core::translate as translate_tools;
 use subforge_metadata::{tmdb::TmdbClient, tvmaze::TvmazeClient};
+use subforge_subtitle_sources::SourceError;
+
+fn source_error_to_test_error(err: &SourceError) -> String {
+    let (code, detail) = match err {
+        SourceError::BadRequest(message) => ("bad_request", message.clone()),
+        SourceError::Unauthorized(message) => ("invalid_credentials", message.clone()),
+        SourceError::Forbidden(message) => ("invalid_key", message.clone()),
+        SourceError::RateLimited => ("rate_limited", "rate limited".to_string()),
+        SourceError::Http(e) => ("unreachable", e.to_string()),
+        SourceError::Server(status, message) => (
+            "server_error",
+            if message.is_empty() {
+                format!("HTTP {status}")
+            } else {
+                message.clone()
+            },
+        ),
+        SourceError::NotFound => ("bad_request", "HTTP 404 Not Found".to_string()),
+        SourceError::FileTooSmall => ("bad_request", "file too small to hash".to_string()),
+        SourceError::Io(e) => ("unreachable", e.to_string()),
+        SourceError::Zip(message) => ("server_error", message.clone()),
+    };
+    format!("{code}: {detail}")
+}
 
 #[tauri::command]
 pub async fn test_provider_config(
     credential_store: tauri::State<'_, std::sync::Arc<dyn crate::credentials::CredentialStore>>,
     provider: String,
     api_key: Option<String>,
+    username: Option<String>,
+    password: Option<String>,
 ) -> Result<(), String> {
     let config = AppConfig::load();
     // Test the value currently in the form, not just whatever was last saved.
-    let typed = api_key.filter(|k| !k.trim().is_empty());
+    let typed = api_key.clone().filter(|k| !k.trim().is_empty());
     let pick = |stored: Option<String>| typed.clone().or(stored).filter(|k| !k.trim().is_empty());
     match provider.as_str() {
         "tmdb" => {
@@ -96,10 +122,26 @@ pub async fn test_provider_config(
                 .map_err(|e| e.to_string())
         }
         "opensubtitles" => {
-            let creds = credential_store
-                .get()?
-                .ok_or_else(|| "No OpenSubtitles credentials configured".to_string())?;
-            let client = reqwest::Client::new();
+            let typed_key = api_key.filter(|v| !v.trim().is_empty());
+            let typed_username = username.filter(|v| !v.trim().is_empty());
+            let typed_password = password.filter(|v| !v.trim().is_empty());
+            let creds = match (typed_key, typed_username, typed_password) {
+                (Some(api_key), Some(username), Some(password)) => {
+                    Some(subforge_subtitle_sources::OpenSubtitlesCredentials {
+                        api_key: api_key.trim().to_string(),
+                        username: username.trim().to_string(),
+                        password,
+                    })
+                }
+                _ => credential_store.get()?,
+            }
+            .ok_or_else(|| {
+                "not_configured: No OpenSubtitles credentials configured".to_string()
+            })?;
+            let client = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(15))
+                .build()
+                .map_err(|e| format!("unreachable: {e}"))?;
             subforge_subtitle_sources::opensubtitles::login(
                 &client,
                 subforge_subtitle_sources::opensubtitles::DEFAULT_BASE_URL,
@@ -108,7 +150,54 @@ pub async fn test_provider_config(
             )
             .await
             .map(|_| ())
-            .map_err(|e| e.to_string())
+            .map_err(|e| source_error_to_test_error(&e))
+        }
+        "subsource" => {
+            let key = api_key
+                .filter(|k| !k.trim().is_empty())
+                .unwrap_or_else(crate::commands::subtitle_sources::resolve_subsource_key);
+            if key.trim().is_empty() {
+                return Err("not_configured: No Subsource API key configured".to_string());
+            }
+            let client = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(15))
+                .build()
+                .map_err(|e| format!("unreachable: {e}"))?;
+            let response = client
+                .get(format!(
+                    "{}/movies/search",
+                    subforge_subtitle_sources::subsource::DEFAULT_BASE_URL
+                ))
+                .header("X-API-Key", &key)
+                .header("User-Agent", format!("SubForge v{}", env!("CARGO_PKG_VERSION")))
+                .query(&[("searchType", "text"), ("q", "ping")])
+                .send()
+                .await;
+            match response {
+                Err(e) => Err(format!("unreachable: {e}")),
+                Ok(resp) if resp.status().is_success() => Ok(()),
+                Ok(resp) => {
+                    let status = resp.status();
+                    let err = subforge_subtitle_sources::error_from_response(resp).await;
+                    let (code, detail) = match &err {
+                        SourceError::Unauthorized(message) | SourceError::Forbidden(message) => {
+                            ("invalid_key", message.clone())
+                        }
+                        SourceError::RateLimited => ("rate_limited", "rate limited".to_string()),
+                        SourceError::NotFound => ("unreachable", format!("HTTP {status}")),
+                        SourceError::BadRequest(message) | SourceError::Server(_, message) => {
+                            ("unreachable", message.clone())
+                        }
+                        other => ("unreachable", other.to_string()),
+                    };
+                    let detail = if detail.trim().is_empty() {
+                        status.to_string()
+                    } else {
+                        detail
+                    };
+                    Err(format!("{code}: {detail}"))
+                }
+            }
         }
         other => Err(format!("Unknown provider: {other}")),
     }

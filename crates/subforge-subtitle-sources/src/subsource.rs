@@ -40,6 +40,7 @@ pub async fn search_movies(
     client: &reqwest::Client,
     base_url: &str,
     api_key: &str,
+    user_agent: &str,
     query: &str,
     year: Option<u32>,
     season: Option<u32>,
@@ -59,10 +60,11 @@ pub async fn search_movies(
     let resp = client
         .get(format!("{base_url}/movies/search"))
         .header("X-API-Key", api_key)
+        .header("User-Agent", user_agent)
         .query(&params)
         .send()
         .await?;
-    check_status(&resp)?;
+    let resp = check_status(resp).await?;
     let body: MovieSearchResponse = resp.json().await?;
     Ok(body.data.into_iter().map(|e| MovieMatch { movie_id: e.movie_id }).collect())
 }
@@ -75,6 +77,7 @@ pub async fn search_subtitles(
     client: &reqwest::Client,
     base_url: &str,
     api_key: &str,
+    user_agent: &str,
     movie_id: i64,
     language_code: &str,
 ) -> Result<Vec<SubtitleEntry>, SourceError> {
@@ -85,6 +88,7 @@ pub async fn search_subtitles(
     let resp = client
         .get(format!("{base_url}/subtitles"))
         .header("X-API-Key", api_key)
+        .header("User-Agent", user_agent)
         .query(&[
             ("movieId", movie_id.to_string()),
             ("language", language_name),
@@ -92,7 +96,7 @@ pub async fn search_subtitles(
         ])
         .send()
         .await?;
-    check_status(&resp)?;
+    let resp = check_status(resp).await?;
     let body: SubtitleSearchResponse = resp.json().await?;
     Ok(body
         .data
@@ -105,14 +109,16 @@ pub async fn download(
     client: &reqwest::Client,
     base_url: &str,
     api_key: &str,
+    user_agent: &str,
     subtitle_id: i64,
 ) -> Result<String, SourceError> {
     let resp = client
         .get(format!("{base_url}/subtitles/{subtitle_id}/download"))
         .header("X-API-Key", api_key)
+        .header("User-Agent", user_agent)
         .send()
         .await?;
-    check_status(&resp)?;
+    let resp = check_status(resp).await?;
     let zip_bytes = resp.bytes().await?;
     extract_srt_from_zip(&zip_bytes)
 }
@@ -131,11 +137,11 @@ fn extract_srt_from_zip(zip_bytes: &[u8]) -> Result<String, SourceError> {
     Err(SourceError::NotFound)
 }
 
-fn check_status(resp: &reqwest::Response) -> Result<(), SourceError> {
-    match resp.status() {
-        s if s.is_success() => Ok(()),
-        reqwest::StatusCode::TOO_MANY_REQUESTS => Err(SourceError::RateLimited),
-        other => Err(SourceError::Unauthorized(format!("HTTP {other}"))),
+async fn check_status(resp: reqwest::Response) -> Result<reqwest::Response, SourceError> {
+    if resp.status().is_success() {
+        Ok(resp)
+    } else {
+        Err(crate::error_from_response(resp).await)
     }
 }
 
@@ -159,9 +165,17 @@ mod tests {
             .await;
 
         let client = reqwest::Client::new();
-        let results = search_movies(&client, &server.url(), "test-key", "Example Show", None, None)
-            .await
-            .unwrap();
+        let results = search_movies(
+            &client,
+            &server.url(),
+            "test-key",
+            "SubForge v0.1",
+            "Example Show",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].movie_id, 12345);
     }
@@ -182,9 +196,16 @@ mod tests {
             .await;
 
         let client = reqwest::Client::new();
-        let results = search_subtitles(&client, &server.url(), "test-key", 12345, "ar")
-            .await
-            .unwrap();
+        let results = search_subtitles(
+            &client,
+            &server.url(),
+            "test-key",
+            "SubForge v0.1",
+            12345,
+            "ar",
+        )
+        .await
+        .unwrap();
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].subtitle_id, 999);
     }
@@ -212,7 +233,9 @@ mod tests {
             .await;
 
         let client = reqwest::Client::new();
-        let text = download(&client, &server.url(), "test-key", 999).await.unwrap();
+        let text = download(&client, &server.url(), "test-key", "SubForge v0.1", 999)
+            .await
+            .unwrap();
         assert!(text.contains("Hi"));
     }
 
@@ -227,7 +250,36 @@ mod tests {
             .await;
 
         let client = reqwest::Client::new();
-        let result = search_movies(&client, &server.url(), "test-key", "x", None, None).await;
+        let result =
+            search_movies(&client, &server.url(), "test-key", "SubForge v0.1", "x", None, None)
+                .await;
         assert!(matches!(result, Err(SourceError::RateLimited)));
+    }
+
+    #[tokio::test]
+    async fn requests_carry_the_user_agent_header() {
+        let mut server = mockito::Server::new_async().await;
+        let _m = server
+            .mock("GET", "/movies/search")
+            .match_header("user-agent", "SubForge v0.1")
+            .match_query(mockito::Matcher::Any)
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"success":true,"data":[]}"#)
+            .create_async()
+            .await;
+
+        let client = reqwest::Client::new();
+        let result = search_movies(
+            &client,
+            &server.url(),
+            "test-key",
+            "SubForge v0.1",
+            "Example Show",
+            None,
+            None,
+        )
+        .await;
+        assert!(result.is_ok());
     }
 }

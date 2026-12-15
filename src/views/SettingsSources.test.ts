@@ -111,4 +111,38 @@ describe("SettingsView subtitle sources", () => {
     const banner = w.get('[data-testid="save-error"]');
     expect(banner.text()).toContain("disk is full");
   });
+
+  it("tests the OpenSubtitles credentials typed in the form", async () => {
+    const w = setup();
+    await flushPromises();
+    await w.get('[data-testid="input-opensubtitles-key"]').setValue("typed-os-key");
+    await w.get('[data-testid="input-opensubtitles-username"]').setValue("typed-user");
+    await w.get('[data-testid="input-opensubtitles-password"]').setValue("typed-pass");
+    vi.mocked(apiInvoke).mockClear();
+
+    await w.get('[data-testid="opensubtitles-test"]').trigger("click");
+    await flushPromises();
+
+    expect(apiInvoke).toHaveBeenCalledWith("test_provider_config", {
+      provider: "opensubtitles",
+      apiKey: "typed-os-key",
+      username: "typed-user",
+      password: "typed-pass",
+    });
+  });
+
+  it("tests Subsource with the key typed in the form", async () => {
+    const w = setup();
+    await flushPromises();
+    await w.get('[data-testid="input-subsource-key"]').setValue("typed-sub-key");
+    vi.mocked(apiInvoke).mockClear();
+
+    await w.get('[data-testid="subsource-test"]').trigger("click");
+    await flushPromises();
+
+    expect(apiInvoke).toHaveBeenCalledWith("test_provider_config", {
+      provider: "subsource",
+      apiKey: "typed-sub-key",
+    });
+  });
 });

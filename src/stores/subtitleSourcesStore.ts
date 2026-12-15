@@ -30,6 +30,12 @@ export interface SubsourceStatus {
   reason: SubsourceReason;
 }
 
+export interface OpenSubtitlesTestCredentials {
+  apiKey: string;
+  username: string;
+  password: string;
+}
+
 export interface OnlineSubtitleSearchRequest {
   video_path: string;
   title: string;
@@ -47,7 +53,7 @@ export type OnlineSubtitleSearchResult =
       matched_via: string;
       sync_verdict?: string | null;
     }
-  | { status: "not_found" };
+  | { status: "not_found"; reason?: string | null };
 
 export const useSubtitleSourcesStore = defineStore("subtitleSources", () => {
   const opensubtitlesConfigured = ref(false);
@@ -60,6 +66,8 @@ export const useSubtitleSourcesStore = defineStore("subtitleSources", () => {
 
   const testStatus = ref<"idle" | "testing" | "success" | "error">("idle");
   const testError = ref<string | null>(null);
+  const subsourceTestStatus = ref<"idle" | "testing" | "success" | "error">("idle");
+  const subsourceTestError = ref<string | null>(null);
 
   const appStore = useAppStore();
 
@@ -83,6 +91,10 @@ export const useSubtitleSourcesStore = defineStore("subtitleSources", () => {
     } catch {
       opensubtitlesConfigured.value = false;
     }
+    await refreshStatus();
+  }
+
+  async function refreshStatus() {
     try {
       const status = await apiInvoke<SubsourceStatus>("check_subsource_status");
       subsourceStatus.value = status;
@@ -107,16 +119,63 @@ export const useSubtitleSourcesStore = defineStore("subtitleSources", () => {
     testStatus.value = "idle";
   }
 
-  async function testOpenSubtitlesConnection() {
+  async function testOpenSubtitlesConnection(credentials?: OpenSubtitlesTestCredentials) {
     testStatus.value = "testing";
     testError.value = null;
     try {
-      await apiInvoke("test_provider_config", { provider: "opensubtitles" });
+      if (credentials) {
+        await apiInvoke("test_provider_config", {
+          provider: "opensubtitles",
+          apiKey: credentials.apiKey,
+          username: credentials.username,
+          password: credentials.password,
+        });
+      } else {
+        await apiInvoke("test_provider_config", { provider: "opensubtitles" });
+      }
       testStatus.value = "success";
     } catch (e) {
       testStatus.value = "error";
       testError.value = e instanceof Error ? e.message : String(e);
     }
+  }
+
+  async function testSubsourceConnection() {
+    subsourceTestStatus.value = "testing";
+    subsourceTestError.value = null;
+    try {
+      await apiInvoke("test_provider_config", {
+        provider: "subsource",
+        apiKey: appStore.config?.subsource_api_key ?? null,
+      });
+      subsourceTestStatus.value = "success";
+    } catch (e) {
+      subsourceTestStatus.value = "error";
+      subsourceTestError.value = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  const SOURCE_ERROR_HINT_KEYS: Record<string, string> = {
+    invalid_key: "settings.sourceErrors.invalid_key",
+    invalid_credentials: "settings.sourceErrors.invalid_credentials",
+    bad_request: "settings.sourceErrors.bad_request",
+    rate_limited: "settings.sourceErrors.rate_limited",
+    unreachable: "settings.sourceErrors.unreachable",
+    server_error: "settings.sourceErrors.server_error",
+    not_configured: "settings.sourceErrors.not_configured",
+  };
+
+  function sourceErrorHint(message: string): { hintKey: string; detail: string } {
+    const separator = message.indexOf(":");
+    if (separator === -1) {
+      return { hintKey: "settings.sourceErrors.generic", detail: message.trim() };
+    }
+    const code = message.slice(0, separator).trim();
+    const detail = message.slice(separator + 1).trim();
+    return {
+      hintKey: SOURCE_ERROR_HINT_KEYS[code] ?? "settings.sourceErrors.generic",
+      detail,
+    };
   }
 
   async function searchOnlineSubtitle(
@@ -134,12 +193,17 @@ export const useSubtitleSourcesStore = defineStore("subtitleSources", () => {
     subsourceStatus,
     testStatus,
     testError,
+    subsourceTestStatus,
+    subsourceTestError,
     searchEnabled,
     setSearchEnabled,
     loadStatus,
+    refreshStatus,
     setOpenSubtitlesCredentials,
     clearOpenSubtitlesCredentials,
     testOpenSubtitlesConnection,
+    testSubsourceConnection,
+    sourceErrorHint,
     searchOnlineSubtitle,
   };
 });

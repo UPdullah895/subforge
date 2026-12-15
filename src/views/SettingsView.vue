@@ -54,6 +54,7 @@ const ready = ref(false);
 const autoSaved = ref(false);
 let autoSaveTimer: ReturnType<typeof setTimeout> | undefined;
 let autoSavedTimer: ReturnType<typeof setTimeout> | undefined;
+let refreshSubsourceOnSave = false;
 
 function scheduleAutosave() {
   if (!ready.value) return;
@@ -61,15 +62,24 @@ function scheduleAutosave() {
   autoSaveTimer = setTimeout(async () => {
     const ok = await appStore.saveConfig();
     if (!ok) return;
+    if (refreshSubsourceOnSave) {
+      refreshSubsourceOnSave = false;
+      await subtitleSourcesStore.refreshStatus();
+    }
     autoSaved.value = true;
     if (autoSavedTimer) clearTimeout(autoSavedTimer);
     autoSavedTimer = setTimeout(() => (autoSaved.value = false), 1800);
   }, 600);
 }
 
+watch(() => appStore.config?.tmdb_api_key, scheduleAutosave);
 watch(
-  () => [appStore.config?.tmdb_api_key, appStore.config?.subsource_api_key],
-  scheduleAutosave
+  () => appStore.config?.subsource_api_key,
+  () => {
+    if (!ready.value) return;
+    refreshSubsourceOnSave = true;
+    scheduleAutosave();
+  }
 );
 
 onBeforeUnmount(() => {
@@ -102,6 +112,7 @@ const testStatus = reactive<Record<ProviderId, "idle" | "testing" | "success" | 
 });
 
 const showSetupFor = ref<ProviderId | null>(null);
+const showSourceHelp = ref<"subsource" | "opensubtitles" | null>(null);
 
 function providerKey(provider: ProviderId): string | undefined {
   switch (provider) {
@@ -165,6 +176,25 @@ async function saveOpenSubtitles() {
   } finally {
     osSaving.value = false;
   }
+}
+
+async function testOpenSubtitlesFromForm() {
+  if (osPassword.value.trim()) {
+    await subtitleSourcesStore.testOpenSubtitlesConnection({
+      apiKey: subtitleSourcesStore.opensubtitlesApiKey,
+      username: subtitleSourcesStore.opensubtitlesUsername,
+      password: osPassword.value,
+    });
+  } else {
+    await subtitleSourcesStore.testOpenSubtitlesConnection();
+  }
+}
+
+function sourceErrorText(message: string | null): string {
+  if (!message) return t("settings.sourceErrors.generic");
+  const { hintKey, detail } = subtitleSourcesStore.sourceErrorHint(message);
+  const hint = t(hintKey);
+  return detail ? `${hint}: ${detail}` : hint;
 }
 
 const subsourceLabel = computed(() => {
@@ -502,6 +532,15 @@ function setupContentFor(id: ProviderId) {
     what: t(`translate.${id}Desc`),
     setup: t(`translate.${id}Setup`),
     security: t(`translate.${id}Security`),
+  };
+}
+
+function sourceHelpContent(id: "subsource" | "opensubtitles") {
+  return {
+    title: t(`settings.sourceHelp.${id}.title`),
+    what: t(`settings.sourceHelp.${id}.what`),
+    setup: t(`settings.sourceHelp.${id}.setup`),
+    security: t(`settings.sourceHelp.${id}.security`),
   };
 }
 
@@ -933,10 +972,39 @@ onMounted(async () => {
 
         <div class="px-3 py-2 rounded-lg bg-bg-primary border border-border mb-3 space-y-2">
           <div class="flex items-center justify-between">
-            <span class="text-sm text-text-primary">{{ t("settings.subsourceStatus") }}</span>
-            <span :class="subsourceLabel.cls" class="text-xs" data-testid="subsource-status">
-              {{ subsourceLabel.text }}
-            </span>
+            <div class="flex items-center gap-2">
+              <span class="text-sm text-text-primary">{{ t("settings.subsourceStatus") }}</span>
+              <button
+                class="text-text-muted hover:text-text-secondary transition-colors"
+                :title="t('settings.setupInstructions')"
+                data-testid="subsource-help"
+                @click="showSourceHelp = showSourceHelp === 'subsource' ? null : 'subsource'"
+              >
+                <HelpCircle class="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div class="flex items-center gap-2">
+              <span :class="subsourceLabel.cls" class="text-xs" data-testid="subsource-status">
+                {{ subsourceLabel.text }}
+              </span>
+              <span v-if="subtitleSourcesStore.subsourceTestStatus === 'success'" class="inline-flex items-center gap-1 text-xs text-success">
+                <CheckCircle2 class="w-3.5 h-3.5" />
+                {{ t("settings.testSuccess") }}
+              </span>
+              <span v-else-if="subtitleSourcesStore.subsourceTestStatus === 'error'" class="inline-flex items-center gap-1 text-xs text-error">
+                <XCircle class="w-3.5 h-3.5" />
+                {{ t("settings.testFailed") }}
+              </span>
+              <button
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-bg-tertiary text-text-secondary text-xs font-medium hover:bg-bg-hover transition-colors disabled:opacity-50"
+                :disabled="subtitleSourcesStore.subsourceTestStatus === 'testing'"
+                data-testid="subsource-test"
+                @click="subtitleSourcesStore.testSubsourceConnection()"
+              >
+                <Loader2 v-if="subtitleSourcesStore.subsourceTestStatus === 'testing'" class="w-3.5 h-3.5 animate-spin" />
+                {{ subtitleSourcesStore.subsourceTestStatus === "testing" ? t("settings.testing") : t("settings.testConnection") }}
+              </button>
+            </div>
           </div>
           <div>
             <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("settings.subsourceApiKey") }}</label>
@@ -948,11 +1016,32 @@ onMounted(async () => {
             />
             <p class="mt-1 text-xs text-text-muted">{{ t("settings.subsourceKeyHelp") }}</p>
           </div>
+          <p v-if="subtitleSourcesStore.subsourceTestStatus === 'error'" class="text-xs text-error" data-testid="subsource-test-error">
+            {{ sourceErrorText(subtitleSourcesStore.subsourceTestError) }}
+          </p>
+          <SetupInstructions
+            v-if="showSourceHelp === 'subsource'"
+            v-bind="sourceHelpContent('subsource')"
+            @close="showSourceHelp = null"
+          />
+          <p v-if="showSourceHelp === 'subsource'" class="text-xs text-text-muted">
+            {{ t("settings.sourceHelp.limits") }}
+          </p>
         </div>
 
         <div class="p-3 rounded-lg bg-bg-secondary border border-border space-y-2">
           <div class="flex items-center justify-between">
-            <span class="text-sm text-text-primary">{{ t("settings.openSubtitlesTitle") }}</span>
+            <div class="flex items-center gap-2">
+              <span class="text-sm text-text-primary">{{ t("settings.openSubtitlesTitle") }}</span>
+              <button
+                class="text-text-muted hover:text-text-secondary transition-colors"
+                :title="t('settings.setupInstructions')"
+                data-testid="opensubtitles-help"
+                @click="showSourceHelp = showSourceHelp === 'opensubtitles' ? null : 'opensubtitles'"
+              >
+                <HelpCircle class="w-3.5 h-3.5" />
+              </button>
+            </div>
             <span v-if="subtitleSourcesStore.opensubtitlesConfigured" class="text-xs text-success">
               {{ t("settings.openSubtitlesConfigured") }}
             </span>
@@ -1001,11 +1090,28 @@ onMounted(async () => {
             >
               {{ t("settings.openSubtitlesClear") }}
             </button>
+            <button
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-bg-tertiary text-text-secondary text-xs font-medium hover:bg-bg-hover transition-colors disabled:opacity-50"
+              :disabled="subtitleSourcesStore.testStatus === 'testing'"
+              data-testid="opensubtitles-test"
+              @click="testOpenSubtitlesFromForm"
+            >
+              <Loader2 v-if="subtitleSourcesStore.testStatus === 'testing'" class="w-3.5 h-3.5 animate-spin" />
+              {{ subtitleSourcesStore.testStatus === "testing" ? t("settings.testing") : t("settings.testConnection") }}
+            </button>
             <span v-if="osSaved" class="text-xs text-success">{{ t("settings.saved") }}</span>
             <span v-if="osError" class="text-xs text-error">{{ osError }}</span>
             <span v-else-if="subtitleSourcesStore.testStatus === 'success'" class="text-xs text-success">{{ t("settings.testSuccess") }}</span>
-            <span v-else-if="subtitleSourcesStore.testStatus === 'error'" class="text-xs text-error">{{ subtitleSourcesStore.testError }}</span>
+            <span v-else-if="subtitleSourcesStore.testStatus === 'error'" class="text-xs text-error">{{ sourceErrorText(subtitleSourcesStore.testError) }}</span>
           </div>
+          <SetupInstructions
+            v-if="showSourceHelp === 'opensubtitles'"
+            v-bind="sourceHelpContent('opensubtitles')"
+            @close="showSourceHelp = null"
+          />
+          <p v-if="showSourceHelp === 'opensubtitles'" class="text-xs text-text-muted">
+            {{ t("settings.sourceHelp.limits") }}
+          </p>
         </div>
       </section>
         </section>

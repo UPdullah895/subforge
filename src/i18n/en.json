@@ -497,6 +497,31 @@
     "testing": "Testing...",
     "testSuccess": "Connected",
     "testFailed": "Failed",
+    "sourceHelp": {
+      "subsource": {
+        "title": "About Subsource",
+        "what": "Subsource is a subtitle search service. SubForge uses it to find an existing subtitle before spending time translating.",
+        "setup": "1. Create an account at https://subsource.net.\n2. Copy your API key from your account settings.\n3. Paste it here and press Test.",
+        "security": "Cloud service — the file name and language you search for are sent to Subsource over HTTPS. Your key is stored in your system keyring."
+      },
+      "opensubtitles": {
+        "title": "About OpenSubtitles.com",
+        "what": "OpenSubtitles.com matches subtitles by file hash, so the timing fits your exact release. Without it SubForge falls back to a title search, which can be out of sync.",
+        "setup": "1. Register a free account at https://www.opensubtitles.com.\n2. Open your profile → API and create a key.\n3. Enter the API key, your username and your password, then press Save.\nAll three fields are required.",
+        "security": "Cloud service — the file hash, title and language are sent over HTTPS. The key, username and password are stored in your system keyring and are never written to the config file."
+      },
+      "limits": "Free accounts have daily request and download limits. When you hit one, SubForge shows the message the provider returned."
+    },
+    "sourceErrors": {
+      "invalid_key": "The API key was rejected.",
+      "invalid_credentials": "The username or password was rejected.",
+      "bad_request": "The provider rejected the request.",
+      "rate_limited": "Too many requests — wait a few minutes and try again.",
+      "unreachable": "Could not reach the provider. Check your connection.",
+      "server_error": "The provider returned an error.",
+      "not_configured": "Nothing is configured yet.",
+      "generic": "The request failed."
+    },
     "tmdbApiKey": "API Key",
     "tmdbPlaceholder": "TMDB API key",
     "tvmazeNoKey": "TVmaze's API is free and public — no API key required.",
