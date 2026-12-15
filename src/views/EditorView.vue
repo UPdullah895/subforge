@@ -1342,7 +1342,53 @@ watch(
               </div>
             </div>
 
-            <div v-show="layoutMode !== 'classic'" id="editor-timeline-waveform" />
+            <!-- Timeline workspace: subtitle, video and audio tracks -->
+            <div v-if="layoutMode !== 'classic'" class="rounded-lg border border-border bg-bg-secondary p-3">
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.timeline") }}</h2>
+                <div class="flex items-center gap-1">
+                  <select
+                    v-if="audioStreams.length"
+                    class="editor-select max-w-[145px] !text-[11px]"
+                    :value="audioTrack ?? ''"
+                    :title="t('editor.audioLanguageHint')"
+                    @change="onAudioChoice"
+                  >
+                    <option value="">{{ t("editor.noAudioTrack") }}</option>
+                    <option v-for="(stream, index) in audioStreams" :key="stream.index" :value="index">
+                      {{ languageLabel(stream.language, stream.title) }}
+                    </option>
+                  </select>
+                  <button class="editor-tool" :title="t('editor.zoomOut')" @click="editor.zoom = Math.max(0.1, editor.zoom / 1.5)">
+                    <ZoomOut class="h-3.5 w-3.5" />
+                  </button>
+                  <button class="editor-tool" :title="t('editor.fit')" @click="fitZoom">{{ t("editor.fit") }}</button>
+                  <button class="editor-tool" :title="t('editor.zoomIn')" @click="editor.zoom = Math.min(editor.maxZoom, editor.zoom * 1.5)">
+                    <ZoomIn class="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <WaveformTimeline
+                v-if="editor.videoPath"
+                :peaks="editor.waveform?.peaks ?? []"
+                :sample-ms="editor.waveform?.sampleMs ?? 20"
+                :duration-ms="editor.durationMs"
+                :cues="editor.cues"
+                :chapters="panels.chapters ? editor.chapters : []"
+                :current-ms="editor.currentMs"
+                :selected-id="editor.selectedId"
+                :zoom="editor.zoom"
+                :video-title="videoLabel"
+                @seek="seek"
+                @select="editor.select"
+                @update-cue="editor.editCue($event.id, { startMs: $event.startMs, endMs: $event.endMs })"
+              />
+              <div v-else class="p-6 text-center text-xs text-text-muted">{{ t("editor.noVideo") }}</div>
+              <p class="mt-2 text-[10px] text-text-muted">{{ t("editor.waveformHint") }}</p>
+              <p v-if="editor.waveformLoading" class="mt-1 flex items-center gap-1.5 text-[11px] text-text-muted">
+                <Loader2 class="h-3 w-3 animate-spin" /> {{ t("editor.readingWaveform") }}
+              </p>
+            </div>
           </section>
 
           <div
@@ -1365,7 +1411,53 @@ watch(
               @change-subtitle="changeSubtitle"
               @save-as="saveCurrent(true)"
             />
-            <div v-show="layoutMode === 'classic' && panels.waveform" id="editor-classic-waveform" />
+            <!-- Waveform -->
+            <div v-if="layoutMode === 'classic' && panels.waveform" class="rounded-lg border border-border bg-bg-secondary p-3">
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.waveform") }}</h2>
+                <div class="flex items-center gap-1">
+                  <select
+                    v-if="audioStreams.length"
+                    class="editor-select max-w-[145px] !text-[11px]"
+                    :value="audioTrack ?? ''"
+                    :title="t('editor.audioLanguageHint')"
+                    @change="onAudioChoice"
+                  >
+                    <option value="">{{ t("editor.noAudioTrack") }}</option>
+                    <option v-for="(stream, index) in audioStreams" :key="stream.index" :value="index">
+                      {{ languageLabel(stream.language, stream.title) }}
+                    </option>
+                  </select>
+                  <button class="editor-tool" :title="t('editor.zoomOut')" @click="editor.zoom = Math.max(0.1, editor.zoom / 1.5)">
+                    <ZoomOut class="h-3.5 w-3.5" />
+                  </button>
+                  <button class="editor-tool" :title="t('editor.fit')" @click="fitZoom">{{ t("editor.fit") }}</button>
+                  <button class="editor-tool" :title="t('editor.zoomIn')" @click="editor.zoom = Math.min(editor.maxZoom, editor.zoom * 1.5)">
+                    <ZoomIn class="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <WaveformTimeline
+                v-if="editor.videoPath"
+                :peaks="editor.waveform?.peaks ?? []"
+                :sample-ms="editor.waveform?.sampleMs ?? 20"
+                :duration-ms="editor.durationMs"
+                :cues="editor.cues"
+                :chapters="panels.chapters ? editor.chapters : []"
+                :current-ms="editor.currentMs"
+                :selected-id="editor.selectedId"
+                :zoom="editor.zoom"
+                :video-title="videoLabel"
+                @seek="seek"
+                @select="editor.select"
+                @update-cue="editor.editCue($event.id, { startMs: $event.startMs, endMs: $event.endMs })"
+              />
+              <div v-else class="p-6 text-center text-xs text-text-muted">{{ t("editor.noVideo") }}</div>
+              <p class="mt-2 text-[10px] text-text-muted">{{ t("editor.waveformHint") }}</p>
+              <p v-if="editor.waveformLoading" class="mt-1 flex items-center gap-1.5 text-[11px] text-text-muted">
+                <Loader2 class="h-3 w-3 animate-spin" /> {{ t("editor.readingWaveform") }}
+              </p>
+            </div>
 
             <!-- Manual sync -->
             <div v-if="panels.sync" class="rounded-lg border border-border bg-bg-secondary p-3">
@@ -1432,54 +1524,6 @@ watch(
             </div>
           </aside>
 
-          <Teleport :to="layoutMode === 'classic' ? '#editor-classic-waveform' : '#editor-timeline-waveform'">
-            <div v-if="layoutMode !== 'classic' || panels.waveform" class="rounded-lg border border-border bg-bg-secondary p-3">
-              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold text-text-primary">{{ layoutMode === "classic" ? t("editor.waveform") : t("editor.timeline") }}</h2>
-                <div class="flex items-center gap-1">
-                  <select
-                    v-if="audioStreams.length"
-                    class="editor-select max-w-[145px] !text-[11px]"
-                    :value="audioTrack ?? ''"
-                    :title="t('editor.audioLanguageHint')"
-                    @change="onAudioChoice"
-                  >
-                    <option value="">{{ t("editor.noAudioTrack") }}</option>
-                    <option v-for="(stream, index) in audioStreams" :key="stream.index" :value="index">
-                      {{ languageLabel(stream.language, stream.title) }}
-                    </option>
-                  </select>
-                  <button class="editor-tool" :title="t('editor.zoomOut')" @click="editor.zoom = Math.max(0.1, editor.zoom / 1.5)">
-                    <ZoomOut class="h-3.5 w-3.5" />
-                  </button>
-                  <button class="editor-tool" :title="t('editor.fit')" @click="fitZoom">{{ t("editor.fit") }}</button>
-                  <button class="editor-tool" :title="t('editor.zoomIn')" @click="editor.zoom = Math.min(editor.maxZoom, editor.zoom * 1.5)">
-                    <ZoomIn class="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-              <WaveformTimeline
-                v-if="editor.videoPath"
-                :peaks="editor.waveform?.peaks ?? []"
-                :sample-ms="editor.waveform?.sampleMs ?? 20"
-                :duration-ms="editor.durationMs"
-                :cues="editor.cues"
-                :chapters="panels.chapters ? editor.chapters : []"
-                :current-ms="editor.currentMs"
-                :selected-id="editor.selectedId"
-                :zoom="editor.zoom"
-                :video-title="videoLabel"
-                @seek="seek"
-                @select="editor.select"
-                @update-cue="editor.editCue($event.id, { startMs: $event.startMs, endMs: $event.endMs })"
-              />
-              <div v-else class="p-6 text-center text-xs text-text-muted">{{ t("editor.noVideo") }}</div>
-              <p class="mt-2 text-[10px] text-text-muted">{{ t("editor.waveformHint") }}</p>
-              <p v-if="editor.waveformLoading" class="mt-1 flex items-center gap-1.5 text-[11px] text-text-muted">
-                <Loader2 class="h-3 w-3 animate-spin" /> {{ t("editor.readingWaveform") }}
-              </p>
-            </div>
-          </Teleport>
         </div>
       </div>
     </template>
