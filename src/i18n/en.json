@@ -943,7 +943,11 @@
     "removeMarker": "Remove marker",
     "mergeWithNext": "Merge with next",
     "prevMarker": "Previous marker",
-    "nextMarker": "Next marker"
+    "nextMarker": "Next marker",
+    "loadWarnings": "{count} note(s) about this file",
+    "warningEncoding": "Decoded from {encoding}",
+    "warningBom": "The file starts with a byte-order mark",
+    "warningCrlf": "Windows line endings were normalised"
   },
   "video": {
     "playPause": "Play / Pause",

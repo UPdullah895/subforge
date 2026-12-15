@@ -639,10 +639,95 @@ fn editor_subtitle_from_doc(path: &Path, doc: &SubtitleDoc) -> EditorSubtitle {
     }
 }
 
+/// Note any tolerant parsing the format parser had to apply so the UI can say
+/// what was changed rather than silently accepting the file.
+fn parse_tolerance_note(format: Format, text: &str) -> Option<String> {
+    match format {
+        Format::Srt => {
+            let mut first_nonblank: Option<&str> = None;
+            for line in text.lines() {
+                let trimmed = line.trim();
+                if first_nonblank.is_none() && !trimmed.is_empty() {
+                    first_nonblank = Some(trimmed);
+                }
+                if let Some((timing, _)) = trimmed.split_once("-->") {
+                    if timing.contains('.') && !timing.contains(',') {
+                        return Some(
+                            "Accepted periods instead of commas in cue timings".to_string(),
+                        );
+                    }
+                }
+            }
+            let looks_like_index = first_nonblank
+                .is_some_and(|line| !line.is_empty() && line.chars().all(|c| c.is_ascii_digit()));
+            let looks_like_timing = first_nonblank.is_some_and(|line| line.contains("-->"));
+            if let Some(first) = first_nonblank {
+                if !looks_like_index && !looks_like_timing {
+                    return Some(format!("Ignored text before the first cue: {first}"));
+                }
+            }
+            None
+        }
+        Format::Vtt => {
+            let head = text.trim_start_matches('\u{feff}').trim_start();
+            if !head.starts_with("WEBVTT") {
+                Some("Accepted WebVTT without a WEBVTT header".to_string())
+            } else {
+                None
+            }
+        }
+        Format::Ass | Format::Ssa => {
+            let lower = text.to_ascii_lowercase();
+            let in_events = lower.split("[events]").nth(1).is_some();
+            if in_events && !lower.contains("format:") {
+                Some("Used the default [Events] field layout".to_string())
+            } else {
+                None
+            }
+        }
+    }
+}
+
+fn subtitle_load_warnings(
+    format: Format,
+    encoding: &subforge_core::subtitle::DetectedEncoding,
+    text: &str,
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if !encoding.name.eq_ignore_ascii_case("utf-8") {
+        warnings.push(format!("Decoded from {}", encoding.name));
+    }
+    if encoding.had_bom {
+        warnings.push("The file starts with a byte-order mark".to_string());
+    }
+    if text.contains("\r\n") {
+        warnings.push("Windows line endings were normalised".to_string());
+    }
+    if let Some(note) = parse_tolerance_note(format, text) {
+        warnings.push(note);
+    }
+    if text.contains('\u{fffd}') {
+        warnings.push("Some characters could not be decoded and were replaced".to_string());
+    }
+    warnings
+}
+
 fn load_subtitle_sync(path: &str) -> Result<EditorSubtitle, String> {
     let file = canonical_regular(path, SUB_EXTS, "subtitle")?;
-    let doc = SubtitleDoc::load(&file).map_err(|e| e.to_string())?;
-    Ok(editor_subtitle_from_doc(&file, &doc))
+    let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let hint = Format::from_path(&file);
+    let (text, detected) = subforge_core::subtitle::encoding::decode(&bytes);
+    let doc = SubtitleDoc::parse(&bytes, hint).map_err(|e| match e {
+        subforge_core::subtitle::SubtitleError::Parse { line, msg, .. } => {
+            format!("{}: line {line}: {msg}", file.display())
+        }
+        other => other.to_string(),
+    })?;
+    let mut loaded = editor_subtitle_from_doc(&file, &doc);
+    loaded.encoding = detected.name.to_string();
+    loaded.bom = detected.had_bom;
+    loaded.warnings = subtitle_load_warnings(doc.format, &detected, &text);
+    Ok(loaded)
 }
 
 #[tauri::command]
@@ -936,6 +1021,76 @@ mod tests {
         assert_eq!(hits.len(), 2);
         assert_eq!(hits[0].index, 0);
         assert_eq!(hits[1].rule, "link");
+    }
+
+    #[test]
+    fn load_reports_encoding_bom_and_line_endings() {
+        let dir = std::env::temp_dir().join(format!(
+            "subforge-editor-warnings-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let cp1256 = dir.join("arabic.srt");
+        // "مرحبا" in windows-1256 with CRLF line endings.
+        std::fs::write(
+            &cp1256,
+            b"1\r\n00:00:01,000 --> 00:00:02,000\r\n\xe3\xd1\xcd\xc8\xc7\r\n",
+        )
+        .unwrap();
+        let loaded = load_subtitle_sync(cp1256.to_str().unwrap()).unwrap();
+        assert!(loaded
+            .warnings
+            .iter()
+            .any(|w| w.contains("Decoded from windows-1256")));
+        assert!(loaded
+            .warnings
+            .iter()
+            .any(|w| w == "Windows line endings were normalised"));
+        assert_eq!(loaded.cues[0].text, "مرحبا");
+
+        let bom = dir.join("bom.srt");
+        std::fs::write(
+            &bom,
+            b"\xEF\xBB\xBF1\n00:00:01,000 --> 00:00:02,000\nHello\n",
+        )
+        .unwrap();
+        let loaded = load_subtitle_sync(bom.to_str().unwrap()).unwrap();
+        assert!(loaded
+            .warnings
+            .iter()
+            .any(|w| w == "The file starts with a byte-order mark"));
+
+        let clean = dir.join("clean.srt");
+        std::fs::write(
+            &clean,
+            "1\n00:00:01,000 --> 00:00:02,000\nHello\n",
+        )
+        .unwrap();
+        let loaded = load_subtitle_sync(clean.to_str().unwrap()).unwrap();
+        assert!(loaded.warnings.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn load_reports_parse_tolerance_without_failing() {
+        let dir = std::env::temp_dir().join(format!(
+            "subforge-editor-tolerance-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("dots.srt");
+        std::fs::write(
+            &file,
+            "1\n00:00:01.000 --> 00:00:02.000\nHello\n",
+        )
+        .unwrap();
+        let loaded = load_subtitle_sync(file.to_str().unwrap()).unwrap();
+        assert_eq!(loaded.cues[0].start_ms, 1000);
+        assert!(loaded
+            .warnings
+            .iter()
+            .any(|w| w.contains("periods instead of commas")));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

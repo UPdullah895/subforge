@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileText,
+  Info,
   Loader2,
   Maximize,
   Pause,
@@ -98,6 +99,8 @@ const cleanBusy = ref(false);
 const syncBusy = ref(false);
 const syncResult = ref<SyncCheckResponse | null>(null);
 const syncError = ref<string | null>(null);
+const loadWarnings = ref<string[]>([]);
+let warningRequest = 0;
 let raf = 0;
 let rightDragging = false;
 let tableDragging = false;
@@ -122,6 +125,35 @@ interface SyncCheckResponse {
   } | null;
   model: string | null;
 }
+
+function warningLabel(warning: string): string {
+  const prefix = "Decoded from ";
+  if (warning.startsWith(prefix)) {
+    return t("editor.warningEncoding", { encoding: warning.slice(prefix.length) });
+  }
+  if (warning === "The file starts with a byte-order mark") return t("editor.warningBom");
+  if (warning === "Windows line endings were normalised") return t("editor.warningCrlf");
+  return warning;
+}
+
+watch(
+  () => editor.subtitlePath,
+  async (path) => {
+    const request = ++warningRequest;
+    if (!path) {
+      loadWarnings.value = [];
+      return;
+    }
+    try {
+      const loaded = await apiInvoke<{ warnings?: string[] }>("editor_load_subtitle", {
+        path,
+      });
+      if (request === warningRequest) loadWarnings.value = loaded?.warnings ?? [];
+    } catch {
+      if (request === warningRequest) loadWarnings.value = [];
+    }
+  }
+);
 
 function languageFromPath(path: string | null | undefined): string | null {
   if (!path) return null;
@@ -1233,6 +1265,24 @@ watch(
       <div v-if="editor.error" class="flex items-center gap-2 border-b border-error/30 bg-error/10 px-4 py-2 text-xs text-error">
         <AlertTriangle class="h-4 w-4 shrink-0" />
         <span class="min-w-0 flex-1">{{ editor.error }}</span>
+      </div>
+
+      <div
+        v-if="loadWarnings.length"
+        data-testid="editor-load-warnings"
+        class="flex items-start gap-2 border-b border-accent/30 bg-accent/10 px-4 py-2 text-xs text-text-secondary"
+      >
+        <Info class="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+        <div class="min-w-0 flex-1 select-text">
+          <p class="font-medium text-text-primary">
+            {{ t("editor.loadWarnings", { count: loadWarnings.length }) }}
+          </p>
+          <ul class="mt-1 list-disc space-y-0.5 ps-4">
+            <li v-for="(warning, index) in loadWarnings" :key="index">
+              {{ warningLabel(warning) }}
+            </li>
+          </ul>
+        </div>
       </div>
 
       <div class="min-h-0 flex-1 overflow-y-auto p-4">

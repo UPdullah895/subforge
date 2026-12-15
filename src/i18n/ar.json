@@ -943,7 +943,11 @@
     "removeMarker": "إزالة العلامة",
     "mergeWithNext": "دمج مع التالي",
     "prevMarker": "العلامة السابقة",
-    "nextMarker": "العلامة التالية"
+    "nextMarker": "العلامة التالية",
+    "loadWarnings": "{count} ملاحظة حول هذا الملف",
+    "warningEncoding": "تم فك التشفير من {encoding}",
+    "warningBom": "يبدأ الملف بعلامة ترتيب البايت",
+    "warningCrlf": "تم توحيد نهايات الأسطر من ويندوز"
   },
   "video": {
     "playPause": "تشغيل / إيقاف",
