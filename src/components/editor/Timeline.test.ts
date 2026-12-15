@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { i18n } from "../../i18n";
+import { visibleRange } from "../../utils/timelineMath";
 import Timeline from "./Timeline.vue";
+
+vi.mock("../../utils/timelineMath", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../utils/timelineMath")>();
+  return { ...actual, visibleRange: vi.fn(actual.visibleRange) };
+});
 
 const baseProps = {
   peaks: [] as number[],
@@ -127,4 +133,34 @@ describe("Timeline", () => {
     await w.find(".zoom-to-selection").trigger("click");
     expect(w.emitted("zoom-to-selection")).toHaveLength(1);
   });
+
+  it("keeps the render path bounded with 3000 cues and calls visibleRange", async () => {
+    const cues = Array.from({ length: 3000 }, (_, index) => {
+      const startMs = Math.round((index / 3000) * 7_200_000);
+      return {
+        id: `cue-${index}`,
+        startMs,
+        endMs: startMs + 1200,
+        text: `Cue ${index}`,
+      };
+    });
+    vi.mocked(visibleRange).mockClear();
+    const filterSpy = vi.spyOn(Array.prototype, "filter");
+    const w = mountTimeline({
+      cues,
+      durationMs: 7_200_000,
+      currentMs: 3_600_000,
+      zoom: 45,
+    });
+    await nextTick();
+    expect(w.findAll(".subtitle-clip").length).toBeLessThan(200);
+    expect(vi.mocked(visibleRange)).toHaveBeenCalled();
+    const largeFilter = filterSpy.mock.contexts.some(
+      (context) => Array.isArray(context) && context.length >= 3000
+    );
+    expect(largeFilter).toBe(false);
+    filterSpy.mockRestore();
+    w.unmount();
+  });
 });
+
