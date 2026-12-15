@@ -19,6 +19,14 @@ fn default_search_online_before_translate() -> bool {
     true
 }
 
+fn default_mcp_transport() -> String {
+    "http".to_string()
+}
+
+fn default_mcp_port() -> u16 {
+    8091
+}
+
 /// Version written into freshly created configs; older files deserialise as 0.
 pub const CURRENT_CONFIG_VERSION: u32 = 1;
 
@@ -76,6 +84,16 @@ pub struct AppConfig {
     // embedding so players put punctuation on the correct side.
     #[serde(default = "default_true")]
     pub fix_rtl_punctuation: bool,
+    /// Whether the MCP server may start with the app. Off by default.
+    #[serde(default)]
+    pub mcp_enabled: bool,
+    /// "http" (started by the app) or "stdio" (launched by the MCP client).
+    #[serde(default = "default_mcp_transport")]
+    pub mcp_transport: String,
+    #[serde(default = "default_mcp_port")]
+    pub mcp_port: u16,
+    #[serde(default)]
+    pub mcp_binary_path: Option<String>,
 }
 
 impl Default for AppConfig {
@@ -109,6 +127,10 @@ impl Default for AppConfig {
             libretranslate_base_url: None,
             search_online_before_translate: default_search_online_before_translate(),
             fix_rtl_punctuation: true,
+            mcp_enabled: false,
+            mcp_transport: default_mcp_transport(),
+            mcp_port: default_mcp_port(),
+            mcp_binary_path: None,
         }
     }
 }
