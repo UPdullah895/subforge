@@ -44,8 +44,11 @@ pub struct EditorCleanHit {
 /// Preview the ads/credits cleaner against the in-memory editor cues.
 /// The editor calls this before deleting anything; the user can veto each row.
 #[tauri::command]
-pub fn editor_clean_preview(cues: Vec<EditorCleanCue>) -> Vec<EditorCleanHit> {
-    use subforge_core::subtitle::clean::{preview, CleanOptions};
+pub fn editor_clean_preview(
+    cues: Vec<EditorCleanCue>,
+    options: Option<subforge_core::subtitle::clean::CleanOptions>,
+) -> Vec<EditorCleanHit> {
+    use subforge_core::subtitle::clean::preview;
 
     let doc = SubtitleDoc::new(
         Format::Srt,
@@ -57,7 +60,7 @@ pub fn editor_clean_preview(cues: Vec<EditorCleanCue>) -> Vec<EditorCleanHit> {
             })
             .collect(),
     );
-    preview(&doc, &CleanOptions::default())
+    preview(&doc, &options.unwrap_or_default())
         .removed
         .into_iter()
         .map(|hit| EditorCleanHit {
@@ -929,9 +932,44 @@ mod tests {
                 text: "Join us at https://example.com".into(),
                 comment: false,
             },
-        ]);
+        ], None);
         assert_eq!(hits.len(), 2);
         assert_eq!(hits[0].index, 0);
         assert_eq!(hits[1].rule, "link");
+    }
+
+    #[test]
+    fn clean_preview_honours_custom_and_disabled_options() {
+        let cues = vec![
+            EditorCleanCue {
+                start_ms: 0,
+                end_ms: 1000,
+                text: "TEASER: next week".into(),
+                comment: false,
+            },
+            EditorCleanCue {
+                start_ms: 1000,
+                end_ms: 2000,
+                text: "Join us at https://example.com".into(),
+                comment: false,
+            },
+            EditorCleanCue {
+                start_ms: 2000,
+                end_ms: 3000,
+                text: "Hello".into(),
+                comment: false,
+            },
+        ];
+        let hits = editor_clean_preview(
+            cues,
+            Some(subforge_core::subtitle::clean::CleanOptions {
+                patterns: vec!["teaser:".into()],
+                disabled_rules: vec!["link".into()],
+                ..Default::default()
+            }),
+        );
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].index, 0);
+        assert_eq!(hits[0].rule, "custom");
     }
 }

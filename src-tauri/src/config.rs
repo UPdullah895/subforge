@@ -102,6 +102,12 @@ pub struct AppConfig {
     pub mcp_binary_path: Option<String>,
     #[serde(default = "default_editor_seek_lead_ms")]
     pub editor_seek_lead_ms: u32,
+    /// Extra case-insensitive regexes the subtitle cleaner treats as credits/ads.
+    #[serde(default)]
+    pub clean_patterns: Vec<String>,
+    /// Cleaner rule names to skip: link, email, handle, credit, custom.
+    #[serde(default)]
+    pub clean_disabled_rules: Vec<String>,
 }
 
 impl Default for AppConfig {
@@ -141,6 +147,8 @@ impl Default for AppConfig {
             mcp_port: default_mcp_port(),
             mcp_binary_path: None,
             editor_seek_lead_ms: default_editor_seek_lead_ms(),
+            clean_patterns: Vec::new(),
+            clean_disabled_rules: Vec::new(),
         }
     }
 }
@@ -576,5 +584,18 @@ mod tests {
             },
         );
         assert_eq!(writes, 0);
+    }
+
+    #[test]
+    fn cleanup_rules_round_trip_through_the_config() {
+        let cfg: AppConfig = serde_json::from_str(
+            r#"{"theme":"dark","clean_patterns":["teaser:","www\\."],"clean_disabled_rules":["link"]}"#,
+        )
+        .unwrap();
+        assert_eq!(cfg.clean_patterns, vec!["teaser:", "www\\."]);
+        assert_eq!(cfg.clean_disabled_rules, vec!["link"]);
+        let old: AppConfig = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert!(old.clean_patterns.is_empty());
+        assert!(old.clean_disabled_rules.is_empty());
     }
 }

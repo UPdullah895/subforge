@@ -77,3 +77,101 @@ fn ass_drawing_cues_are_ignored() {
     let report = clean(&mut doc, &CleanOptions::default());
     assert!(!report.removed.iter().any(|c| c.index == index));
 }
+
+#[test]
+fn a_custom_pattern_removes_a_line_the_built_ins_miss() {
+    let mut doc = SubtitleDoc::new(
+        subforge_core::subtitle::Format::Srt,
+        vec![
+            Cue::new(0, 1000, "TEASER: next week on the show"),
+            Cue::new(1000, 2000, "What happened yesterday?"),
+        ],
+    );
+    let opts = CleanOptions {
+        patterns: vec!["teaser:".to_string()],
+        ..CleanOptions::default()
+    };
+    let report = preview(&doc, &opts);
+    assert_eq!(report.removed.len(), 1);
+    assert_eq!(report.removed[0].rule, "custom");
+    assert_eq!(report.removed[0].index, 0);
+
+    clean(&mut doc, &opts);
+    assert_eq!(doc.cues.len(), 1);
+    assert_eq!(doc.cues[0].text, "What happened yesterday?");
+}
+
+#[test]
+fn a_disabled_rule_keeps_its_lines() {
+    let mut doc = SubtitleDoc::new(
+        subforge_core::subtitle::Format::Srt,
+        vec![
+            Cue::new(0, 1000, "Translated by someone"),
+            Cue::new(1000, 2000, "www.example.com"),
+            Cue::new(2000, 3000, "contact me: someone@example.org"),
+            Cue::new(3000, 4000, "Subscribe to our channel"),
+        ],
+    );
+    let opts = CleanOptions {
+        disabled_rules: vec![
+            "credit".to_string(),
+            "link".to_string(),
+            "email".to_string(),
+        ],
+        ..CleanOptions::default()
+    };
+    assert!(preview(&doc, &opts).removed.is_empty());
+
+    let report = clean(&mut doc, &opts);
+    assert!(report.removed.is_empty());
+    assert_eq!(doc.cues.len(), 4);
+}
+
+#[test]
+fn an_invalid_custom_pattern_is_skipped_without_panicking() {
+    let doc = SubtitleDoc::new(
+        subforge_core::subtitle::Format::Srt,
+        vec![
+            Cue::new(0, 1000, "SPOILER warning"),
+            Cue::new(1000, 2000, "Hello"),
+        ],
+    );
+    let opts = CleanOptions {
+        patterns: vec!["[".to_string(), "spoiler".to_string()],
+        ..CleanOptions::default()
+    };
+    let report = preview(&doc, &opts);
+    assert_eq!(report.removed.len(), 1);
+    assert_eq!(report.removed[0].rule, "custom");
+    assert_eq!(report.removed[0].index, 0);
+}
+
+#[test]
+fn disabling_custom_keeps_lines_matched_by_custom_patterns() {
+    let doc = SubtitleDoc::new(
+        subforge_core::subtitle::Format::Srt,
+        vec![Cue::new(0, 1000, "TEASER: next week on the show")],
+    );
+    let opts = CleanOptions {
+        patterns: vec!["teaser:".to_string()],
+        disabled_rules: vec!["custom".to_string()],
+        ..CleanOptions::default()
+    };
+    assert!(preview(&doc, &opts).removed.is_empty());
+}
+
+#[test]
+fn extended_english_credit_phrases_are_removed() {
+    let doc = SubtitleDoc::new(
+        subforge_core::subtitle::Format::Srt,
+        vec![
+            Cue::new(0, 1000, "Advertise your product here"),
+            Cue::new(1000, 2000, "Visit our website today"),
+            Cue::new(2000, 3000, "Watch online at example"),
+            Cue::new(3000, 4000, "Ordinary dialogue"),
+        ],
+    );
+    let report = preview(&doc, &CleanOptions::default());
+    assert_eq!(report.removed.len(), 3);
+    assert!(report.removed.iter().all(|c| c.rule == "credit"));
+}

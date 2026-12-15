@@ -344,7 +344,7 @@ pub async fn set_track_metadata(request: SetTrackMetaRequest) -> Result<(), Comm
 }
 
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct CleanSubtitleRequest {
     pub input: String,
     /// Destination when `apply` is true. Defaults to `{name}.clean.{ext}` next
@@ -356,6 +356,15 @@ pub struct CleanSubtitleRequest {
     /// `false` (default) only reports what would be removed.
     #[serde(default)]
     pub apply: bool,
+    /// Extra case-insensitive regexes; matches are reported as rule `custom`.
+    #[serde(default)]
+    pub patterns: Vec<String>,
+    /// Rule names to skip: `link`, `email`, `handle`, `credit`, `custom`.
+    #[serde(default)]
+    pub disabled_rules: Vec<String>,
+    /// When set, restore this `.bak` over `output` instead of cleaning.
+    #[serde(default)]
+    pub restore_backup: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -380,19 +389,42 @@ fn clean_subtitle_at(
 ) -> Result<CleanSubtitleResponse, String> {
     use subforge_core::subtitle::clean::{clean_file_to, CleanOptions};
 
+    let to_string = |p: Option<std::path::PathBuf>| {
+        p.map(|p| p.to_string_lossy().into_owned())
+    };
+
+    if let Some(backup) = request.restore_backup.as_deref() {
+        let output = request
+            .output
+            .as_deref()
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+            .unwrap_or_else(|| request.input.trim());
+        if output.is_empty() {
+            return Err("the cleaned file path is required to undo".to_string());
+        }
+        std::fs::copy(backup, output)
+            .map_err(|e| format!("could not restore the backup: {e}"))?;
+        return Ok(CleanSubtitleResponse {
+            removed: Vec::new(),
+            kept: 0,
+            output_path: Some(output.to_string()),
+            backup_path: None,
+        });
+    }
+
     let outcome = clean_file_to(
         Path::new(&request.input),
         request.output.as_deref().map(Path::new),
         &CleanOptions {
             keep: request.keep.clone(),
+            patterns: request.patterns.clone(),
+            disabled_rules: request.disabled_rules.clone(),
         },
         request.apply,
     )
     .map_err(|e| e.to_string())?;
 
-    let to_string = |p: Option<std::path::PathBuf>| {
-        p.map(|p| p.to_string_lossy().into_owned())
-    };
     Ok(CleanSubtitleResponse {
         removed: outcome.report.removed,
         kept: outcome.report.kept,
@@ -709,6 +741,7 @@ mod tests {
             output: None,
             keep: vec![],
             apply: false,
+            ..Default::default()
         })
         .unwrap();
 
@@ -731,6 +764,7 @@ mod tests {
             output: None,
             keep: vec![],
             apply: true,
+            ..Default::default()
         })
         .unwrap();
 
@@ -756,6 +790,7 @@ mod tests {
             output: Some(input.to_string_lossy().into()),
             keep: vec![0],
             apply: true,
+            ..Default::default()
         })
         .unwrap();
 
@@ -824,4 +859,55 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+
+    #[test]
+    fn clean_preview_accepts_custom_and_disabled_rules() {
+        let dir = temp_dir();
+        let input = dir.join("in.srt");
+        let text = "1\n00:00:01,000 --> 00:00:03,000\nTEASER: next week\n\n2\n00:00:04,000 --> 00:00:06,000\nwww.example.com\n\n3\n00:00:07,000 --> 00:00:09,000\nمرحبا\n";
+        std::fs::write(&input, text).unwrap();
+
+        let response = clean_subtitle_at(&CleanSubtitleRequest {
+            input: input.to_string_lossy().into(),
+            patterns: vec!["teaser:".into()],
+            disabled_rules: vec!["link".into()],
+            ..Default::default()
+        })
+        .unwrap();
+
+        assert_eq!(response.removed.len(), 1);
+        assert_eq!(response.removed[0].rule, "custom");
+        assert_eq!(response.removed[0].index, 0);
+        assert_eq!(response.kept, 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn restoring_a_backup_writes_the_original_bytes_over_the_cleaned_file() {
+        let dir = temp_dir();
+        let input = dir.join("episode.srt");
+        std::fs::write(&input, CLEAN_SRT).unwrap();
+
+        let response = clean_subtitle_at(&CleanSubtitleRequest {
+            input: input.to_string_lossy().into(),
+            output: Some(input.to_string_lossy().into()),
+            apply: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let backup = response.backup_path.expect("backup path");
+        let output = response.output_path.expect("output path");
+        assert_ne!(std::fs::read_to_string(&output).unwrap(), CLEAN_SRT);
+
+        let restored = clean_subtitle_at(&CleanSubtitleRequest {
+            input: output,
+            output: Some(input.to_string_lossy().into()),
+            restore_backup: Some(backup),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(restored.output_path, Some(input.to_string_lossy().into()));
+        assert_eq!(std::fs::read_to_string(&input).unwrap(), CLEAN_SRT);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

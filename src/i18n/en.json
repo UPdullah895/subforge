@@ -132,11 +132,14 @@
       "rule_email": "Email",
       "rule_handle": "Handle",
       "rule_credit": "Credit/ad",
+      "rule_custom": "Custom",
       "apply": "Apply cleanup",
       "applying": "Applying...",
       "overwrite": "Overwrite the original file (a .bak copy is kept)",
       "done": "Cleaned file written to {path}",
-      "backup": "Backup saved as {path}"
+      "backup": "Backup saved as {path}",
+      "undo": "Undo last clean",
+      "undoConfirm": "Restore the backup over the cleaned file?"
     },
     "filesCount": "Files ({count})",
     "extractAllSubtitles": "Extract All Subtitles",
@@ -543,6 +546,11 @@
       "server_error": "The provider returned an error.",
       "not_configured": "Nothing is configured yet.",
       "generic": "The request failed."
+    },
+    "cleanup": {
+      "title": "Cleanup rules",
+      "desc": "Choose which injected lines the cleaner may remove, and add your own patterns.",
+      "custom": "Custom patterns (one per line)"
     },
     "tmdbApiKey": "API Key",
     "tmdbPlaceholder": "TMDB API key",

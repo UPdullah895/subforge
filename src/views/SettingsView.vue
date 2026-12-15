@@ -550,6 +550,30 @@ function sourceHelpContent(id: "subsource" | "opensubtitles") {
   };
 }
 
+const CLEAN_RULES = ["link", "email", "handle", "credit"] as const;
+
+function isCleanRuleEnabled(rule: string): boolean {
+  return !(appStore.config?.clean_disabled_rules ?? []).includes(rule);
+}
+
+async function setCleanRule(rule: string, enabled: boolean): Promise<void> {
+  if (!appStore.config) return;
+  const disabled = new Set(appStore.config.clean_disabled_rules ?? []);
+  if (enabled) disabled.delete(rule);
+  else disabled.add(rule);
+  appStore.config.clean_disabled_rules = CLEAN_RULES.filter((name) => disabled.has(name));
+  await appStore.saveConfig();
+}
+
+async function saveCleanPatterns(text: string): Promise<void> {
+  if (!appStore.config) return;
+  appStore.config.clean_patterns = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  await appStore.saveConfig();
+}
+
 onMounted(async () => {
   await appStore.loadConfig();
   // Let the autosave watcher run once against the hydrated config first.
@@ -1133,6 +1157,37 @@ onMounted(async () => {
           <p v-if="showSourceHelp === 'opensubtitles'" class="text-xs text-text-muted">
             {{ t("settings.sourceHelp.limits") }}
           </p>
+        </div>
+      </section>
+
+      <!-- Cleanup rules -->
+      <section data-testid="settings-cleanup">
+        <h2 class="text-sm font-semibold text-text-primary uppercase tracking-wide">{{ t("settings.cleanup.title") }}</h2>
+        <p class="text-xs text-text-muted mt-1 mb-4">{{ t("settings.cleanup.desc") }}</p>
+        <div class="p-3 rounded-lg bg-bg-secondary border border-border space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <label v-for="rule in CLEAN_RULES" :key="rule" class="flex items-center gap-2 text-sm text-text-secondary">
+              <input
+                type="checkbox"
+                class="accent-accent"
+                :checked="isCleanRuleEnabled(rule)"
+                :data-testid="`clean-rule-${rule}`"
+                @change="setCleanRule(rule, ($event.target as HTMLInputElement).checked)"
+              />
+              {{ t(`subtitle.clean.rule_${rule}`) }}
+            </label>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-text-secondary mb-1.5" for="clean-custom-patterns">{{ t("settings.cleanup.custom") }}</label>
+            <textarea
+              id="clean-custom-patterns"
+              rows="4"
+              class="w-full px-3 py-2 rounded-lg bg-bg-primary border border-border text-sm text-text-primary font-mono focus:outline-none focus:border-accent"
+              :value="(appStore.config.clean_patterns ?? []).join('\n')"
+              data-testid="clean-custom-patterns"
+              @change="saveCleanPatterns(($event.target as HTMLTextAreaElement).value)"
+            />
+          </div>
         </div>
       </section>
         </section>

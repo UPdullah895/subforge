@@ -784,6 +784,10 @@ async function openClean(): Promise<void> {
         text: cue.text,
         comment: cue.comment,
       })),
+      options: {
+        patterns: appStore.config?.clean_patterns ?? [],
+        disabled_rules: appStore.config?.clean_disabled_rules ?? [],
+      },
     });
     cleanHits.value = hits.map((hit) => ({
       ...hit,

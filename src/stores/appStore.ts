@@ -40,6 +40,8 @@ export interface AppConfig {
   mcp_port?: number;
   mcp_binary_path?: string;
   editor_seek_lead_ms?: number;
+  clean_patterns?: string[];
+  clean_disabled_rules?: string[];
 }
 
 export interface ToolInfo {

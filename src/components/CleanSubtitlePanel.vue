@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { apiInvoke } from "../api/client";
+import { useAppStore } from "../stores/appStore";
 import { open } from "../utils/dialog";
 import { baseName } from "../utils/subtitleNaming";
 import {
@@ -14,6 +15,7 @@ import {
 } from "lucide-vue-next";
 
 const { t } = useI18n();
+const appStore = useAppStore();
 
 const props = withDefaults(defineProps<{ initialPath?: string }>(), { initialPath: "" });
 
@@ -35,6 +37,7 @@ interface CleanResponse {
 const inputPath = ref("");
 const scanning = ref(false);
 const applying = ref(false);
+const undoing = ref(false);
 const result = ref<CleanResponse | null>(null);
 const error = ref<string | null>(null);
 const donePath = ref<string | null>(null);
@@ -61,9 +64,16 @@ watch(
 const removals = computed(() => result.value?.removed ?? []);
 
 const ruleLabel = (rule: string) => {
-  const known = ["link", "email", "handle", "credit"];
+  const known = ["link", "email", "handle", "credit", "custom"];
   return known.includes(rule) ? t(`subtitle.clean.rule_${rule}`) : rule;
 };
+
+function cleanRuleOptions() {
+  return {
+    patterns: appStore.config?.clean_patterns ?? [],
+    disabled_rules: appStore.config?.clean_disabled_rules ?? [],
+  };
+}
 
 function time(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
@@ -108,7 +118,7 @@ async function scan() {
   keptIndexes.value = [];
   try {
     result.value = await apiInvoke<CleanResponse>("clean_subtitle", {
-      request: { input: inputPath.value, apply: false },
+      request: { input: inputPath.value, apply: false, ...cleanRuleOptions() },
     });
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -128,6 +138,7 @@ async function apply() {
         output: overwrite.value ? inputPath.value : null,
         keep: keptIndexes.value,
         apply: true,
+        ...cleanRuleOptions(),
       },
     });
     donePath.value = response.output_path;
@@ -136,6 +147,30 @@ async function apply() {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
     applying.value = false;
+  }
+}
+
+async function undoLastClean() {
+  if (!donePath.value || !backupPath.value) return;
+  if (!window.confirm(t("subtitle.clean.undoConfirm"))) return;
+  undoing.value = true;
+  error.value = null;
+  try {
+    await apiInvoke("clean_subtitle", {
+      request: {
+        input: donePath.value,
+        output: donePath.value,
+        restore_backup: backupPath.value,
+      },
+    });
+    donePath.value = null;
+    backupPath.value = null;
+    result.value = null;
+    keptIndexes.value = [];
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    undoing.value = false;
   }
 }
 </script>
@@ -250,9 +285,19 @@ async function apply() {
       data-testid="clean-done"
     >
       <CheckCircle2 class="w-4 h-4 text-success shrink-0 mt-0.5" />
-      <div class="text-xs text-success space-y-1">
+      <div class="text-xs text-success space-y-2">
         <p>{{ t("subtitle.clean.done", { path: donePath }) }}</p>
         <p v-if="backupPath">{{ t("subtitle.clean.backup", { path: backupPath }) }}</p>
+        <button
+          v-if="backupPath"
+          :disabled="undoing"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-bg-tertiary text-text-primary text-xs font-medium hover:bg-bg-hover transition-colors disabled:opacity-50"
+          data-testid="clean-undo"
+          @click="undoLastClean"
+        >
+          <Loader2 v-if="undoing" class="w-3.5 h-3.5 animate-spin" />
+          {{ t("subtitle.clean.undo") }}
+        </button>
       </div>
     </div>
 
