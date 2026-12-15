@@ -38,6 +38,37 @@ html, body, #app {
   padding: 0;
 }
 
+/* Text is not selectable unless it is an editable field or an explicitly
+   copyable area, so labels, headings, buttons and menus behave like native
+   controls instead of like a web page. */
+html,
+body,
+#app {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea,
+[contenteditable=""],
+[contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+button,
+[role="button"],
+summary,
+a,
+select {
+  cursor: pointer;
+}
+
+button:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
 body {
   font-family: Inter, system-ui, -apple-system, sans-serif;
   background-color: var(--color-bg-primary);

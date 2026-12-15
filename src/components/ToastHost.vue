@@ -31,7 +31,7 @@ const tones = {
         :class="tones[toast.kind]"
       >
         <component :is="icons[toast.kind]" class="w-4 h-4 mt-0.5 shrink-0" />
-        <div class="flex-1 min-w-0">
+        <div class="flex-1 min-w-0 select-text">
           <p class="text-sm font-medium text-text-primary break-words">{{ toast.message }}</p>
           <p
             v-if="toast.detail"

@@ -1178,7 +1178,7 @@ onMounted(async () => {
           </div>
           <div v-if="!isHttp" class="space-y-2 rounded-md bg-bg-primary border border-border p-3">
             <p class="text-xs text-text-muted">{{ t("settings.mcp.stdioHint") }}</p>
-            <pre class="text-xs text-text-secondary overflow-auto" data-testid="mcp-stdio-command">{{ mcpStdioCommand }}</pre>
+            <pre class="text-xs text-text-secondary overflow-auto select-text" data-testid="mcp-stdio-command">{{ mcpStdioCommand }}</pre>
           </div>
         </div>
 
@@ -1212,7 +1212,7 @@ onMounted(async () => {
           </div>
           <pre
             ref="mcpConfigBlock"
-            class="p-3 rounded-md bg-bg-primary border border-border text-xs text-text-secondary overflow-auto"
+            class="p-3 rounded-md bg-bg-primary border border-border text-xs text-text-secondary overflow-auto select-text"
             data-testid="mcp-client-config"
           >{{ mcpClientConfig }}</pre>
         </div>
