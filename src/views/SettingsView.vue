@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { localizedLanguageName, TRANSLATE_LANG_CODES } from "../utils/languageNames";
-import { useAppStore } from "../stores/appStore";
+import { useAppStore, type ThemeMode } from "../stores/appStore";
 import { useTranslateStore } from "../stores/translateStore";
 import { useSubtitleSourcesStore } from "../stores/subtitleSourcesStore";
 import { useUpdateStore } from "../stores/updateStore";
@@ -100,6 +100,96 @@ async function setEditorSeekLead(event: Event): Promise<void> {
   if (!appStore.config) return;
   appStore.config.editor_seek_lead_ms = Number((event.target as HTMLSelectElement).value);
   await appStore.saveConfig();
+}
+
+function setThemeMode(event: Event): void {
+  void appStore.setTheme((event.target as HTMLSelectElement).value as ThemeMode);
+}
+
+const palettePath = ref(appStore.config?.theme_palette_path ?? "");
+const paletteError = ref(false);
+const paletteEnabled = computed(() => !!appStore.config?.theme_palette_path);
+
+watch(
+  () => appStore.config?.theme_palette_path,
+  (path) => {
+    if (path) palettePath.value = path;
+  }
+);
+
+async function commitPalettePath(path: string): Promise<void> {
+  const ok = await appStore.applyThemePalette(path);
+  if (!ok) {
+    paletteError.value = true;
+    palettePath.value = appStore.config?.theme_palette_path ?? "";
+    return;
+  }
+  paletteError.value = false;
+  if (appStore.config) {
+    appStore.config.theme_palette_path = path;
+    await appStore.saveConfig();
+  }
+}
+
+async function onPalettePathChange(event: Event): Promise<void> {
+  const value = (event.target as HTMLInputElement).value.trim();
+  palettePath.value = value;
+  if (!paletteEnabled.value) {
+    paletteError.value = false;
+    return;
+  }
+  if (!value) {
+    paletteError.value = true;
+    palettePath.value = appStore.config?.theme_palette_path ?? "";
+    return;
+  }
+  await commitPalettePath(value);
+}
+
+async function browsePalette(): Promise<void> {
+  const selected = await openDialog({
+    multiple: false,
+    directory: false,
+    title: t("settings.palette.path"),
+    filters: [{ name: "JSON", extensions: ["json"] }],
+  });
+  if (typeof selected !== "string" || !selected) return;
+  palettePath.value = selected;
+  if (!paletteEnabled.value) {
+    paletteError.value = false;
+    return;
+  }
+  await commitPalettePath(selected);
+}
+
+async function onPaletteToggle(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  if (input.checked) {
+    const value = palettePath.value.trim();
+    if (!value) {
+      paletteError.value = true;
+      input.checked = false;
+      return;
+    }
+    const ok = await appStore.applyThemePalette(value);
+    if (!ok) {
+      paletteError.value = true;
+      input.checked = false;
+      return;
+    }
+    paletteError.value = false;
+    if (appStore.config) {
+      appStore.config.theme_palette_path = value;
+      await appStore.saveConfig();
+    }
+  } else {
+    paletteError.value = false;
+    await appStore.applyThemePalette(null);
+    if (appStore.config) {
+      appStore.config.theme_palette_path = undefined;
+      await appStore.saveConfig();
+    }
+  }
 }
 
 type ProviderId = "tmdb" | "tvmaze" | "deepl" | "openai" | "opencode" | "gemini" | "google" | "ollama";
@@ -404,7 +494,7 @@ function resetDefaults() {
   // pressing Save afterwards doesn't silently wipe them.
   appStore.config = {
     ...appStore.config,
-    theme: "dark",
+    theme: "system",
     language: "en",
     default_engine: "ollama",
     default_source_lang: "en",
@@ -760,12 +850,16 @@ onMounted(async () => {
               <p class="text-sm font-medium text-text-primary">{{ t("settings.theme") }}</p>
               <p class="text-xs text-text-muted">{{ t("settings.themeDesc") }}</p>
             </div>
-            <button
-              class="px-3 py-1.5 rounded-md bg-bg-tertiary text-text-secondary text-xs font-medium hover:bg-bg-hover transition-colors"
-              @click="appStore.toggleTheme"
+            <select
+              :value="appStore.theme"
+              data-testid="theme-select"
+              class="px-3 py-1.5 rounded-md bg-bg-tertiary text-text-secondary text-xs font-medium border border-border focus:outline-none focus:border-accent"
+              @change="setThemeMode"
             >
-              {{ appStore.theme === "dark" ? t("settings.dark") : t("settings.light") }}
-            </button>
+              <option value="dark">{{ t("settings.dark") }}</option>
+              <option value="light">{{ t("settings.light") }}</option>
+              <option value="system">{{ t("settings.system") }}</option>
+            </select>
           </div>
           <div class="border-t border-border pt-4 flex items-center justify-between">
             <div>
@@ -795,6 +889,48 @@ onMounted(async () => {
               <option :value="500">{{ t("editor.seekLead500") }}</option>
               <option :value="1000">{{ t("editor.seekLead1000") }}</option>
             </select>
+          </div>
+        </div>
+      </section>
+      <!-- Custom palette -->
+      <section class="space-y-3">
+        <div class="flex items-center gap-2">
+          <Palette class="w-4 h-4 text-accent" />
+          <h2 class="text-sm font-semibold text-text-primary uppercase tracking-wide">{{ t("settings.palette.title") }}</h2>
+        </div>
+        <div class="p-4 rounded-lg bg-bg-secondary border border-border space-y-4">
+          <p class="text-xs text-text-muted">{{ t("settings.palette.desc") }}</p>
+          <label class="flex items-center gap-2 text-xs font-medium text-text-secondary">
+            <input
+              type="checkbox"
+              data-testid="palette-enable"
+              :checked="paletteEnabled"
+              @change="onPaletteToggle"
+            />
+            {{ t("settings.palette.enable") }}
+          </label>
+          <div>
+            <label for="palette-path" class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("settings.palette.path") }}</label>
+            <div class="flex gap-2">
+              <input
+                id="palette-path"
+                v-model="palettePath"
+                data-testid="palette-path"
+                type="text"
+                class="flex-1 min-w-0 px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-accent"
+                @change="onPalettePathChange"
+              />
+              <button
+                type="button"
+                data-testid="palette-browse"
+                class="inline-flex items-center gap-1.5 px-3 rounded-lg bg-bg-tertiary text-text-secondary text-xs font-medium hover:bg-bg-hover transition-colors"
+                @click="browsePalette"
+              >
+                <FolderOpen class="w-3.5 h-3.5" />
+                {{ t("common.browse") }}
+              </button>
+            </div>
+            <p v-if="paletteError" data-testid="palette-invalid" class="mt-1 text-xs text-red-500">{{ t("settings.palette.invalid") }}</p>
           </div>
         </div>
       </section>

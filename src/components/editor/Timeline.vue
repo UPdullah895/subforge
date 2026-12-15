@@ -37,6 +37,7 @@ const props = withDefaults(
     tool?: "select" | "razor";
     snapping?: boolean;
     seekLeadMs?: number;
+    theme?: string;
   }>(),
   {
     chapters: () => [],
@@ -45,6 +46,7 @@ const props = withDefaults(
     tool: "select",
     snapping: true,
     seekLeadMs: 500,
+    theme: "dark",
   }
 );
 
@@ -65,6 +67,7 @@ const host = ref<HTMLElement | null>(null);
 const ruler = ref<HTMLElement | null>(null);
 const tracks = ref<HTMLElement | null>(null);
 const audioCanvas = ref<HTMLCanvasElement | null>(null);
+let themeObserver: MutationObserver | null = null;
 const minimap = ref<HTMLElement | null>(null);
 const hostWidth = ref(700);
 const viewStart = ref(0);
@@ -533,10 +536,18 @@ onMounted(() => {
   }
   viewStart.value = clampView(props.currentMs - visibleMs.value / 2);
   drawAudio();
+  if (typeof MutationObserver !== "undefined") {
+    themeObserver = new MutationObserver(drawAudio);
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "style"],
+    });
+  }
 });
 
 onBeforeUnmount(() => {
   observer?.disconnect();
+  themeObserver?.disconnect();
   window.removeEventListener("pointermove", onDragMove);
   window.removeEventListener("pointerup", onDragUp);
   window.removeEventListener("pointercancel", onDragUp);
@@ -564,6 +575,7 @@ watch(
   () => [props.peaks, props.sampleMs, props.zoom, viewStart.value, hostWidth.value],
   drawAudio
 );
+watch(() => props.theme, drawAudio);
 watch(
   () => [viewStart.value, visibleMs.value],
   () => {

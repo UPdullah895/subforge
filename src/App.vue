@@ -37,7 +37,7 @@ const currentView = computed(() => appStore.view);
 // style.css themes via a [data-theme="light"] selector on the root element —
 // this is the only place that attribute gets set from app state.
 watch(
-  () => appStore.theme,
+  () => appStore.resolvedTheme,
   (theme) => {
     document.documentElement.dataset.theme = theme;
   },

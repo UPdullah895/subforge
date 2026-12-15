@@ -111,6 +111,7 @@ pub fn run() {
             subtitle_cmds::get_tool_status,
             subtitle_cmds::load_config,
             subtitle_cmds::save_config,
+            config::read_theme_palette,
             audio_cmds::list_audio_tracks,
             audio_cmds::extract_audio_track,
             audio_cmds::merge_audio_track,

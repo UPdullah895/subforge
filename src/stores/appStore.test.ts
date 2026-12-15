@@ -18,8 +18,8 @@ describe("appStore", () => {
     vi.mocked(apiInvoke).mockRejectedValue(new Error("backend unavailable"));
     const store = useAppStore();
     await store.loadConfig();
-    expect(store.config).toEqual({ theme: "dark", language: "en" });
-    expect(store.theme).toBe("dark");
+    expect(store.config).toEqual({ theme: "system", language: "en" });
+    expect(store.theme).toBe("system");
     expect(store.error).toBeNull();
   });
 
@@ -57,5 +57,60 @@ describe("appStore", () => {
     await store.loadToolStatus();
     expect(apiInvoke).toHaveBeenCalledWith("get_tool_status");
     expect(store.toolStatus).toEqual(rows);
+  });
+
+  function stubSystemTheme(matches: boolean) {
+    let listener: ((event: MediaQueryListEvent) => void) | undefined;
+    const media = {
+      matches,
+      addEventListener: vi.fn(
+        (_event: string, callback: (event: MediaQueryListEvent) => void) => {
+          listener = callback;
+        }
+      ),
+      removeEventListener: vi.fn(),
+    };
+    vi.stubGlobal("matchMedia", vi.fn(() => media));
+    return {
+      fire(next: boolean) {
+        listener?.({ matches: next } as MediaQueryListEvent);
+      },
+    };
+  }
+
+  it("resolvedTheme follows a light system preference by default", () => {
+    stubSystemTheme(true);
+    try {
+      const store = useAppStore();
+      expect(store.theme).toBe("system");
+      expect(store.resolvedTheme).toBe("light");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("resolvedTheme follows a dark system preference by default", () => {
+    stubSystemTheme(false);
+    try {
+      const store = useAppStore();
+      expect(store.theme).toBe("system");
+      expect(store.resolvedTheme).toBe("dark");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("resolvedTheme updates live when the system preference changes", () => {
+    const media = stubSystemTheme(false);
+    try {
+      const store = useAppStore();
+      expect(store.resolvedTheme).toBe("dark");
+      media.fire(true);
+      expect(store.resolvedTheme).toBe("light");
+      media.fire(false);
+      expect(store.resolvedTheme).toBe("dark");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

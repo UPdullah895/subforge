@@ -3,6 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use subforge_deps::{find_executable, SearchEnv};
 
+fn default_theme() -> String {
+    "system".to_string()
+}
+
 fn default_language() -> String {
     "en".to_string()
 }
@@ -36,7 +40,11 @@ pub const CURRENT_CONFIG_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
+    #[serde(default = "default_theme")]
     pub theme: String,
+    /// Optional JSON palette file applied over the active theme.
+    #[serde(default)]
+    pub theme_palette_path: Option<String>,
     // Falls back to "en" for config files saved before this field existed.
     #[serde(default = "default_language")]
     pub language: String,
@@ -116,7 +124,8 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            theme: "dark".to_string(),
+            theme: default_theme(),
+            theme_palette_path: None,
             language: default_language(),
             mkvmerge_path: None,
             mkvextract_path: None,
@@ -301,6 +310,81 @@ impl AppConfig {
         restrict_permissions(&path);
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ThemePalette {
+    pub background: String,
+    pub foreground: String,
+    pub surface: String,
+    pub accent: String,
+}
+
+fn palette_color(value: &serde_json::Value, field: &str) -> Result<String, String> {
+    let Some(text) = value.as_str() else {
+        return Err(format!("palette field {field} must be a #rrggbb colour"));
+    };
+    if text.len() == 7
+        && text.starts_with('#')
+        && text[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        Ok(text.to_ascii_lowercase())
+    } else {
+        Err(format!("palette field {field} must be a #rrggbb colour"))
+    }
+}
+
+/// Parse a custom palette from our own `{ background, foreground, surface,
+/// accent }` shape, or map a pywal-style `colors` object when those keys exist.
+pub fn parse_theme_palette(contents: &str) -> Result<ThemePalette, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(contents).map_err(|e| format!("invalid palette JSON: {e}"))?;
+    let root = value
+        .as_object()
+        .ok_or_else(|| "palette must be a JSON object".to_string())?;
+
+    if let Some(serde_json::Value::Object(colors)) = root.get("colors") {
+        if colors.contains_key("background")
+            && colors.contains_key("foreground")
+            && colors.contains_key("color4")
+        {
+            let get = |key: &str| {
+                colors
+                    .get(key)
+                    .ok_or_else(|| format!("missing palette field colors.{key}"))
+            };
+            let background = palette_color(get("background")?, "colors.background")?;
+            let foreground = palette_color(get("foreground")?, "colors.foreground")?;
+            let accent = palette_color(get("color4")?, "colors.color4")?;
+            let surface = match colors.get("surface").or_else(|| colors.get("color0")) {
+                Some(value) => palette_color(value, "colors.surface")?,
+                None => background.clone(),
+            };
+            return Ok(ThemePalette {
+                background,
+                foreground,
+                surface,
+                accent,
+            });
+        }
+    }
+
+    let get = |key: &str| {
+        root.get(key)
+            .ok_or_else(|| format!("missing palette field {key}"))
+    };
+    Ok(ThemePalette {
+        background: palette_color(get("background")?, "background")?,
+        foreground: palette_color(get("foreground")?, "foreground")?,
+        surface: palette_color(get("surface")?, "surface")?,
+        accent: palette_color(get("accent")?, "accent")?,
+    })
+}
+
+#[tauri::command]
+pub fn read_theme_palette(path: String) -> Result<ThemePalette, String> {
+    let contents = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    parse_theme_palette(&contents)
 }
 
 /// The config file only ever contains paths and preferences now, but make it
@@ -617,5 +701,62 @@ mod tests {
         );
         let old: AppConfig = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
         assert!(old.shortcuts.is_empty());
+    }
+
+    #[test]
+    fn theme_defaults_to_system_for_old_configs() {
+        let old: AppConfig = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(old.theme, "dark");
+        let missing: AppConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(missing.theme, "system");
+        assert_eq!(missing.theme_palette_path, None);
+        assert_eq!(AppConfig::default().theme, "system");
+    }
+
+    #[test]
+    fn palette_path_round_trips_through_the_config() {
+        let mut cfg = AppConfig::default();
+        cfg.theme_palette_path = Some("/tmp/palette.json".into());
+        let json = serde_json::to_string(&cfg).unwrap();
+        let back: AppConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.theme_palette_path.as_deref(), Some("/tmp/palette.json"));
+    }
+
+    #[test]
+    fn parses_our_palette_and_rejects_invalid_colours() {
+        let palette = parse_theme_palette(
+            r##"{"background":"#101010","foreground":"#F0F0F0","surface":"#202020","accent":"#6366f1"}"##,
+        )
+        .unwrap();
+        assert_eq!(
+            palette,
+            ThemePalette {
+                background: "#101010".into(),
+                foreground: "#f0f0f0".into(),
+                surface: "#202020".into(),
+                accent: "#6366f1".into(),
+            }
+        );
+        assert!(parse_theme_palette(
+            r##"{"background":"#101010","foreground":"#f0f0f0","surface":"#202020","accent":"red"}"##
+        )
+        .is_err());
+        assert!(parse_theme_palette(
+            r##"{"background":"#101010","foreground":"#f0f0f0","surface":"#202020"}"##
+        )
+        .is_err());
+        assert!(parse_theme_palette("[]").is_err());
+    }
+
+    #[test]
+    fn parses_a_pywal_style_palette() {
+        let palette = parse_theme_palette(
+            r##"{"colors":{"background":"#282a36","foreground":"#f8f8f2","color4":"#bd93f9"}}"##,
+        )
+        .unwrap();
+        assert_eq!(palette.background, "#282a36");
+        assert_eq!(palette.foreground, "#f8f8f2");
+        assert_eq!(palette.accent, "#bd93f9");
+        assert_eq!(palette.surface, "#282a36");
     }
 }

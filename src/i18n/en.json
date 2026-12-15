@@ -457,9 +457,17 @@
     "autosaved": "Saved automatically",
     "appearance": "Appearance",
     "theme": "Theme",
-    "themeDesc": "Toggle between dark and light mode",
+    "themeDesc": "Follow the system, or pick dark or light.",
     "dark": "Dark",
     "light": "Light",
+    "system": "System",
+    "palette": {
+      "title": "Custom palette",
+      "desc": "Apply colours from a JSON palette file.",
+      "path": "Palette file",
+      "enable": "Use the custom palette",
+      "invalid": "That file is not a valid palette."
+    },
     "translationDefaults": "Translation Defaults",
     "defaultEngine": "Default Engine",
     "defaultSourceLanguage": "Default Source Language",

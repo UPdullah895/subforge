@@ -1,12 +1,48 @@
 import { defineStore } from "pinia";
 import { apiInvoke } from "../api/client";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 
 
 export type Language = "en" | "ar";
+export type ThemeMode = "dark" | "light" | "system";
+
+export interface ThemePalette {
+  background: string;
+  foreground: string;
+  surface: string;
+  accent: string;
+}
+
+const THEME_STYLE_KEYS = [
+  "--color-bg-primary",
+  "--color-bg-secondary",
+  "--color-bg-tertiary",
+  "--color-text-primary",
+  "--color-text-secondary",
+  "--color-accent",
+];
+
+function normalizeTheme(value: string | undefined): ThemeMode {
+  return value === "dark" || value === "light" ? value : "system";
+}
+
+function applyPaletteStyles(palette: ThemePalette | null): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement.style;
+  if (!palette) {
+    for (const key of THEME_STYLE_KEYS) root.removeProperty(key);
+    return;
+  }
+  root.setProperty("--color-bg-primary", palette.background);
+  root.setProperty("--color-bg-secondary", palette.surface);
+  root.setProperty("--color-bg-tertiary", palette.surface);
+  root.setProperty("--color-text-primary", palette.foreground);
+  root.setProperty("--color-text-secondary", palette.foreground);
+  root.setProperty("--color-accent", palette.accent);
+}
 
 export interface AppConfig {
-  theme: string;
+  theme: ThemeMode;
   language: Language;
   mkvmerge_path?: string;
   mkvextract_path?: string;
@@ -43,6 +79,7 @@ export interface AppConfig {
   clean_patterns?: string[];
   clean_disabled_rules?: string[];
   shortcuts?: Record<string, string>;
+  theme_palette_path?: string;
 }
 
 export interface ToolInfo {
@@ -70,7 +107,23 @@ export interface ToolRegistry {
 export type ViewName = "home" | "editor" | "subtitle" | "audio" | "batch" | "transcribe" | "translate" | "settings";
 
 export const useAppStore = defineStore("app", () => {
-  const theme = ref("dark");
+  const theme = ref<ThemeMode>("system");
+  const systemPrefersLight = ref(false);
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    const media = window.matchMedia("(prefers-color-scheme: light)");
+    systemPrefersLight.value = media.matches;
+    const onChange = (event: MediaQueryListEvent) => {
+      systemPrefersLight.value = event.matches;
+    };
+    if (typeof media.addEventListener === "function") {
+      media.addEventListener("change", onChange);
+    } else if (typeof media.addListener === "function") {
+      media.addListener(onChange);
+    }
+  }
+  const resolvedTheme = computed<"dark" | "light">(() =>
+    theme.value === "system" ? (systemPrefersLight.value ? "light" : "dark") : theme.value
+  );
   const language = ref<Language>("en");
   const sidebarCollapsed = ref(false);
   const toolsGroupOpen = ref(true);
@@ -89,12 +142,19 @@ export const useAppStore = defineStore("app", () => {
   async function loadConfig() {
     try {
       config.value = await apiInvoke<AppConfig>("load_config");
+      config.value.theme = normalizeTheme(config.value.theme);
       theme.value = config.value.theme;
       language.value = config.value.language ?? "en";
+      if (config.value.theme_palette_path) {
+        await applyThemePalette(config.value.theme_palette_path);
+      } else {
+        applyPaletteStyles(null);
+      }
     } catch {
-      config.value = { theme: "dark", language: "en" };
-      theme.value = "dark";
+      config.value = { theme: "system", language: "en" };
+      theme.value = "system";
       language.value = "en";
+      applyPaletteStyles(null);
     }
   }
 
@@ -128,11 +188,33 @@ export const useAppStore = defineStore("app", () => {
     }
   }
 
-  async function toggleTheme() {
-    theme.value = theme.value === "dark" ? "light" : "dark";
+  async function setTheme(mode: ThemeMode) {
+    theme.value = mode;
     if (config.value) {
-      config.value.theme = theme.value;
+      config.value.theme = mode;
       await saveConfig();
+    }
+  }
+
+  async function toggleTheme() {
+    await setTheme(resolvedTheme.value === "dark" ? "light" : "dark");
+  }
+
+  let paletteRequest = 0;
+
+  async function applyThemePalette(path: string | null): Promise<boolean> {
+    if (!path) {
+      paletteRequest += 1;
+      applyPaletteStyles(null);
+      return true;
+    }
+    const request = ++paletteRequest;
+    try {
+      const palette = await apiInvoke<ThemePalette>("read_theme_palette", { path });
+      if (request === paletteRequest) applyPaletteStyles(palette);
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -164,6 +246,8 @@ export const useAppStore = defineStore("app", () => {
 
   return {
     theme,
+    systemPrefersLight,
+    resolvedTheme,
     language,
     sidebarCollapsed,
     toolsGroupOpen,
@@ -178,7 +262,9 @@ export const useAppStore = defineStore("app", () => {
     saveConfig,
     discoverTools,
     loadToolStatus,
+    setTheme,
     toggleTheme,
+    applyThemePalette,
     setLanguage,
     toggleSidebar,
     toggleToolsGroup,
