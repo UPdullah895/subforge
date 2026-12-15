@@ -3,23 +3,25 @@
 All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.4.6] - 2026-12-15
 
 ### Added
-- **Editor workspace (first slice).** A new page beside the existing tools: open a video and a
-  subtitle, play with a live subtitle overlay, edit the cue table under the video, drag cue
-  boundaries on the waveform, seek/zoom, offset timing, extract embedded subtitle tracks, and
-  save atomically with a `.orig` backup. Sidecar subtitles are found next to the video.
-- **Preview fallback for unplayable files.** If WebKit rejects the container/codec, SubForge
-  remuxes to MP4 first and only transcodes to an H.264/AAC proxy when needed; the source file is
-  never modified. The AppImage bundles the Tauri asset GStreamer plugin.
-- The Editor is additive: Subtitles, Audio, Speech to Text and Translate remain available. The
-  Translate and Transcribe buttons still open those pages until their editor panels land.
+- **Unified editor workspace.** A full editing page with a local video preview, live subtitle overlay, waveform/timeline, editable cue table, embedded subtitle extraction, sidecar discovery, atomic save with `.orig` backup, undo/redo, timing offset and media information.
+- **Three-track timeline.** Subtitle, video and audio tracks with separate headers, ruler, playhead, zoom, horizontal pan, cue drag/trim, double-click cue seek, chapter markers and a Timeline/Classic layout switch.
+- **Fast cue editing.** Click a cue to open the Selected Cue inspector: edit its text and start/end times, nudge timing, set edges at the playhead, delete, or add a new cue. The cue table supports Shift range selection, right-click actions and pagination.
+- **Subtitle tools.** Grouped language selection, embedded track extraction, Auto Sync, Clean credits/ads review, and a glossary file that can be created, edited and applied to subtitles or translation.
+- **Media tools.** Speech to Text and Translate modals auto-fill the current editor video/subtitle; chapters support start/end ranges, Episode/Movie templates and embedding into MKV without re-encoding.
+- **Player controls.** ±10s seek, overlay toggle, mute/volume, speed, fullscreen theater mode, keyboard shortcuts, and accurate Arabic subtitle rendering.
+- **Linux video safety.** Detect missing GStreamer audio sinks instead of crashing WebKit; offer an external player fallback and declare GStreamer dependencies in Linux packages.
+
+### Fixed
+- Timeline divider now resizes only the video preview and never changes the subtitle table.
+- Selecting cues no longer redraws the waveform or shifts the viewport; timeline renders only visible cues and the cue table is paginated.
+- Preview fallback remuxes/transcodes when WebKit rejects a container or codec; source files are never modified.
 
 ### Notes
-- Video playback on Linux needs the asset GStreamer plugin; the release bundles it, while a
-  development run needs Tauri's cached plugin on `GST_PLUGIN_PATH`.
-- The editor is desktop-only in this slice; the browser server shows an explicit notice.
+- Video playback on Linux needs the asset GStreamer plugin; the release bundles it, while a development run needs Tauri's cached plugin on `GST_PLUGIN_PATH`.
+- The editor is desktop-only; the browser server shows an explicit notice.
 
 ## [0.4.5] - 2026-12-07
 
