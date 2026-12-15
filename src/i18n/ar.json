@@ -292,7 +292,8 @@
     "downloadWarnings": "{count} تحذير(ات) على الترجمة المنزّلة",
     "releaseMismatch": "إصدار الترجمة لا يطابق الفيديو: {detail}",
     "encodingConverted": "تم التحويل من {encoding} إلى UTF-8",
-    "unparsed": "تعذّرت قراءة الترجمة وحُفظت كما هي."
+    "unparsed": "تعذّرت قراءة الترجمة وحُفظت كما هي.",
+    "openSyncTools": "افتح أدوات المزامنة"
   },
   "batchJobs": {
     "title": "المهام الجماعية",

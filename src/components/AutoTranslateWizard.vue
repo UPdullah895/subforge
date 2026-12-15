@@ -339,11 +339,6 @@ function downloadNotices(job: BatchJob): string[] {
       t("autoTranslate.encodingConverted", { encoding: report.encoding })
     );
   }
-  if (report.release_mismatch) {
-    notices.push(
-      t("autoTranslate.releaseMismatch", { detail: report.release_mismatch })
-    );
-  }
   if (report.warnings.length > 0) {
     notices.push(
       t("autoTranslate.downloadWarnings", { count: report.warnings.length })
@@ -355,6 +350,58 @@ function downloadNotices(job: BatchJob): string[] {
     }
   }
   return notices;
+}
+
+interface SyncWarning {
+  verdict: string | null;
+  verdictLabel: string;
+  issues: string[];
+  releaseMismatch: string | null;
+}
+
+function syncWarning(job: BatchJob): SyncWarning | null {
+  if (job.stage !== "done") return null;
+  const report = subtitleSourcesStore.downloadReportFor(job.path, job.lang);
+  if (!report) return null;
+  const verdict = report.sync_verdict ?? null;
+  const issues = report.sync_issues.map((issue) => issue.message);
+  const releaseMismatch = report.release_mismatch ?? null;
+  const hasProblem =
+    (verdict !== null && verdict !== "good") ||
+    issues.length > 0 ||
+    releaseMismatch !== null;
+  if (!hasProblem) return null;
+  return {
+    verdict,
+    verdictLabel: verdict
+      ? t(`subtitle.sync.verdict_${verdict}`)
+      : t("subtitle.sync.verdict_uncertain"),
+    issues,
+    releaseMismatch,
+  };
+}
+
+function withoutExtension(path: string): string {
+  const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const dot = path.lastIndexOf(".");
+  return dot > slash ? path.slice(0, dot) : path;
+}
+
+function downloadedSubtitlePath(job: BatchJob): string {
+  const file = batchStore.scannedFiles.find((entry) => entry.path === job.path);
+  const external = file?.external_subs.find((entry) => entry.lang === job.lang);
+  if (external?.path) return external.path;
+  return `${withoutExtension(job.path)}.${job.lang}.srt`;
+}
+
+function openSyncTools(job: BatchJob) {
+  const subtitle = downloadedSubtitlePath(job);
+  const store = appStore as unknown as {
+    pendingSyncTools?: { subtitle: string; video: string } | null;
+  };
+  store.pendingSyncTools = { subtitle, video: job.path };
+  appStore.navigate("subtitle");
+  close();
 }
 </script>
 
@@ -714,6 +761,42 @@ function downloadNotices(job: BatchJob): string[] {
             />
           </div>
           <p v-if="job.message" class="text-xs text-text-muted mt-1.5">{{ job.message }}</p>
+          <div
+            v-if="syncWarning(job)"
+            data-testid="download-sync-warning"
+            class="mt-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning space-y-1"
+          >
+            <div class="flex items-start gap-2">
+              <AlertTriangle class="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <div class="min-w-0 flex-1 space-y-1">
+                <p class="font-medium">{{ syncWarning(job)?.verdictLabel }}</p>
+                <p v-if="syncWarning(job)?.releaseMismatch">
+                  {{
+                    t("autoTranslate.releaseMismatch", {
+                      detail: syncWarning(job)?.releaseMismatch,
+                    })
+                  }}
+                </p>
+                <ul v-if="syncWarning(job)?.issues.length" class="list-disc ps-4 space-y-0.5">
+                  <li
+                    v-for="(issue, index) in syncWarning(job)?.issues"
+                    :key="index"
+                    dir="auto"
+                  >
+                    {{ issue }}
+                  </li>
+                </ul>
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="open-sync-tools"
+              class="inline-flex items-center gap-1.5 rounded-md bg-warning/20 px-2.5 py-1 text-xs font-medium text-warning hover:bg-warning/30 transition-colors"
+              @click="openSyncTools(job)"
+            >
+              {{ t("autoTranslate.openSyncTools") }}
+            </button>
+          </div>
           <p
             v-for="(notice, index) in downloadNotices(job)"
             :key="index"

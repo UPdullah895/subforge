@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { apiInvoke } from "../api/client";
 import { open } from "../utils/dialog";
@@ -16,6 +16,11 @@ import {
 } from "lucide-vue-next";
 
 const { t } = useI18n();
+
+const props = defineProps<{
+  initialSubtitle?: string | null;
+  initialVideo?: string | null;
+}>();
 
 interface FpsFix {
   from: number;
@@ -71,8 +76,8 @@ interface RetimePreview {
 // Frame rates the subtitle/video pair most often disagree on.
 const FPS_PRESETS = [23.976, 24, 25, 29.97, 30];
 
-const subtitlePath = ref("");
-const videoPath = ref("");
+const subtitlePath = ref(props.initialSubtitle ?? "");
+const videoPath = ref(props.initialVideo ?? "");
 const checking = ref(false);
 const deepening = ref(false);
 const error = ref<string | null>(null);
@@ -86,6 +91,27 @@ const manualToFps = ref(23.976);
 const manualPreviewing = ref(false);
 const manualFixing = ref(false);
 const manualPreview = ref<RetimePreview | null>(null);
+
+watch(
+  () => props.initialSubtitle,
+  (value) => {
+    if (!value) return;
+    subtitlePath.value = value;
+    result.value = null;
+    fixedPath.value = null;
+    manualPreview.value = null;
+  }
+);
+
+watch(
+  () => props.initialVideo,
+  (value) => {
+    if (!value) return;
+    videoPath.value = value;
+    result.value = null;
+    fixedPath.value = null;
+  }
+);
 
 const manualFpsChanged = computed(() => manualFromFps.value !== manualToFps.value);
 const manualHasChange = computed(

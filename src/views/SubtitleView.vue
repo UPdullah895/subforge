@@ -34,6 +34,30 @@ import {
 const subtitleStore = useSubtitleStore();
 const appStore = useAppStore();
 const activeTab = ref<"tracks" | "merge" | "convert" | "clean" | "sync">("tracks");
+
+interface PendingSyncTools {
+  subtitle: string;
+  video: string;
+}
+
+const syncPrefill = ref<PendingSyncTools | null>(null);
+
+function takePendingSyncTools() {
+  const store = appStore as unknown as {
+    pendingSyncTools?: PendingSyncTools | null;
+  };
+  if (!store.pendingSyncTools) return;
+  syncPrefill.value = store.pendingSyncTools;
+  store.pendingSyncTools = null;
+  activeTab.value = "sync";
+}
+
+watch(
+  () => appStore.view,
+  (view) => {
+    if (view === "subtitle") takePendingSyncTools();
+  }
+);
 const selectedFiles = ref<string[]>([]);
 const activeFile = ref<string | null>(null);
 const batchLoading = ref(false);
@@ -398,6 +422,7 @@ async function runStretch() {
 
 onMounted(() => {
   appStore.discoverTools();
+  takePendingSyncTools();
 });
 </script>
 
@@ -816,7 +841,10 @@ onMounted(() => {
       </template>
 
       <template v-if="activeTab === 'sync'">
-        <SyncCheckPanel />
+        <SyncCheckPanel
+          :initial-subtitle="syncPrefill?.subtitle"
+          :initial-video="syncPrefill?.video"
+        />
       </template>
     </div>
   </div>

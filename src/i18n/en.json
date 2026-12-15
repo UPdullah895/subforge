@@ -292,7 +292,8 @@
     "downloadWarnings": "{count} warning(s) on the downloaded subtitle",
     "releaseMismatch": "The subtitle release does not match the video: {detail}",
     "encodingConverted": "Converted from {encoding} to UTF-8",
-    "unparsed": "The subtitle could not be parsed and was saved unchanged."
+    "unparsed": "The subtitle could not be parsed and was saved unchanged.",
+    "openSyncTools": "Open sync tools"
   },
   "batchJobs": {
     "title": "Batch jobs",
