@@ -4,6 +4,7 @@ pub mod credentials;
 pub mod editor;
 pub mod glossary;
 pub mod jobs;
+pub mod mcp;
 pub mod secrets;
 pub mod self_test;
 pub mod stats;
@@ -56,11 +57,12 @@ pub fn run() {
     let job_controls: JobControlRegistry = Arc::new(Mutex::new(HashMap::new()));
     let credential_store: Arc<dyn CredentialStore> = Arc::new(KeyringCredentialStore);
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(job_queue)
         .manage(job_controls)
         .manage(subforge_core::whisper::ActiveDownloads::default())
         .manage(credential_store)
+        .manage(mcp::McpState::new())
         .setup(|app| {
             config::migrate_saved_config();
             // Tools shipped with the app (Windows installer and AppImage; deb/rpm use system
@@ -76,6 +78,12 @@ pub fn run() {
                     config_dir,
                     &app.package_info().version.to_string(),
                 ));
+            }
+            let mcp_config = config::AppConfig::load();
+            if mcp_config.mcp_enabled && mcp_config.mcp_transport == "http" {
+                if let Err(e) = app.state::<mcp::McpState>().start(&mcp_config) {
+                    eprintln!("SubForge: could not auto-start the MCP server: {e}");
+                }
             }
             Ok(())
         })
@@ -151,7 +159,16 @@ pub fn run() {
             jobs_cmds::cancel_job,
             jobs_cmds::pause_job,
             jobs_cmds::resume_job,
+            mcp::mcp_status,
+            mcp::mcp_start,
+            mcp::mcp_stop,
+            mcp::mcp_tools,
         ])
-        .run(context)
+        .build(context)
         .expect("error while running tauri application");
+    app.run(|app_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            app_handle.state::<mcp::McpState>().shutdown_blocking();
+        }
+    });
 }
