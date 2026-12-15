@@ -176,7 +176,7 @@ pub async fn download(
     jwt: &str,
     user_agent: &str,
     file_id: i64,
-) -> Result<String, SourceError> {
+) -> Result<Vec<u8>, SourceError> {
     let resp = client
         .post(format!("{base_url}/download"))
         .header("Api-Key", api_key)
@@ -196,7 +196,7 @@ pub async fn download(
         .send()
         .await?;
     let srt_resp = check_status(srt_resp).await?;
-    Ok(srt_resp.text().await?)
+    Ok(srt_resp.bytes().await?.to_vec())
 }
 
 async fn check_status(resp: reqwest::Response) -> Result<reqwest::Response, SourceError> {
@@ -349,10 +349,36 @@ mod client_tests {
             .await;
 
         let client = reqwest::Client::new();
-        let text = download(&client, &server.url(), "test-key", "jwt123", "SubForge v0.1", 999)
+        let bytes = download(&client, &server.url(), "test-key", "jwt123", "SubForge v0.1", 999)
             .await
             .unwrap();
-        assert!(text.contains("Hello"));
+        assert!(String::from_utf8_lossy(&bytes).contains("Hello"));
+    }
+
+    #[tokio::test]
+    async fn download_returns_the_raw_body_bytes() {
+        let mut server = mockito::Server::new_async().await;
+        let link_path = "/subfile/windows-1256.srt";
+        let _download_mock = server
+            .mock("POST", "/download")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(format!(r#"{{"link":"{}{}"}}"#, server.url(), link_path))
+            .create_async()
+            .await;
+        let raw = b"1\r\n00:00:01,000 --> 00:00:02,000\r\n\xc7\xe1\xd3\xe1\xc7\xe3\r\n";
+        let _srt_mock = server
+            .mock("GET", link_path)
+            .with_status(200)
+            .with_body(raw.as_slice())
+            .create_async()
+            .await;
+
+        let client = reqwest::Client::new();
+        let bytes = download(&client, &server.url(), "test-key", "jwt123", "SubForge v0.1", 999)
+            .await
+            .unwrap();
+        assert_eq!(bytes, raw);
     }
 
     #[tokio::test]

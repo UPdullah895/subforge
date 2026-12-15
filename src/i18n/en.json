@@ -280,7 +280,11 @@
     "foundOnline": "Found on {source}",
     "foundOnlineTiming": "Found on {source} — timing may be off ({verdict})",
     "skippedAfterFatal": "Not started: the previous file stopped with an error no retry can fix.",
-    "ollamaDown": "Ollama is not running at {host}. Start it and press refresh."
+    "ollamaDown": "Ollama is not running at {host}. Start it and press refresh.",
+    "downloadWarnings": "{count} warning(s) on the downloaded subtitle",
+    "releaseMismatch": "The subtitle release does not match the video: {detail}",
+    "encodingConverted": "Converted from {encoding} to UTF-8",
+    "unparsed": "The subtitle could not be parsed and was saved unchanged."
   },
   "batchJobs": {
     "title": "Batch jobs",

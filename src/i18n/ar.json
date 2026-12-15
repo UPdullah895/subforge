@@ -280,7 +280,11 @@
     "foundOnline": "تم العثور عليها في {source}",
     "foundOnlineTiming": "تم العثور عليها في {source} — قد يكون التوقيت غير متطابق ({verdict})",
     "skippedAfterFatal": "لم يبدأ: الملف السابق توقّف بخطأ لا تُجديه إعادة المحاولة.",
-    "ollamaDown": "Ollama لا يعمل على {host}. شغّله ثم اضغط تحديث."
+    "ollamaDown": "Ollama لا يعمل على {host}. شغّله ثم اضغط تحديث.",
+    "downloadWarnings": "{count} تحذير(ات) على الترجمة المنزّلة",
+    "releaseMismatch": "إصدار الترجمة لا يطابق الفيديو: {detail}",
+    "encodingConverted": "تم التحويل من {encoding} إلى UTF-8",
+    "unparsed": "تعذّرت قراءة الترجمة وحُفظت كما هي."
   },
   "batchJobs": {
     "title": "المهام الجماعية",

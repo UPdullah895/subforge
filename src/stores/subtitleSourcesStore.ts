@@ -52,8 +52,20 @@ export type OnlineSubtitleSearchResult =
       source: string;
       matched_via: string;
       sync_verdict?: string | null;
+      sync_issues?: { kind: string; message: string }[];
+      encoding?: string | null;
+      release_mismatch?: string | null;
+      warnings?: string[];
     }
   | { status: "not_found"; reason?: string | null };
+
+export interface DownloadReport {
+  encoding?: string | null;
+  release_mismatch?: string | null;
+  sync_verdict?: string | null;
+  sync_issues: { kind: string; message: string }[];
+  warnings: string[];
+}
 
 export const useSubtitleSourcesStore = defineStore("subtitleSources", () => {
   const opensubtitlesConfigured = ref(false);
@@ -68,8 +80,21 @@ export const useSubtitleSourcesStore = defineStore("subtitleSources", () => {
   const testError = ref<string | null>(null);
   const subsourceTestStatus = ref<"idle" | "testing" | "success" | "error">("idle");
   const subsourceTestError = ref<string | null>(null);
+  const downloadReports = ref<Record<string, DownloadReport>>({});
 
   const appStore = useAppStore();
+
+  function downloadReportKey(path: string, lang: string): string {
+    return `${path}\u0000${lang}`;
+  }
+
+  function clearDownloadReports() {
+    downloadReports.value = {};
+  }
+
+  function downloadReportFor(path: string, lang: string): DownloadReport | null {
+    return downloadReports.value[downloadReportKey(path, lang)] ?? null;
+  }
 
   function searchEnabled(): boolean {
     return appStore.config?.search_online_before_translate ?? true;
@@ -183,7 +208,21 @@ export const useSubtitleSourcesStore = defineStore("subtitleSources", () => {
   async function searchOnlineSubtitle(
     request: OnlineSubtitleSearchRequest
   ): Promise<OnlineSubtitleSearchResult> {
-    return apiInvoke<OnlineSubtitleSearchResult>("search_online_subtitle", { request });
+    const key = downloadReportKey(request.video_path, request.language);
+    delete downloadReports.value[key];
+    const result = await apiInvoke<OnlineSubtitleSearchResult>("search_online_subtitle", {
+      request,
+    });
+    if (result.status === "found") {
+      downloadReports.value[key] = {
+        encoding: result.encoding,
+        release_mismatch: result.release_mismatch,
+        sync_verdict: result.sync_verdict,
+        sync_issues: result.sync_issues ?? [],
+        warnings: result.warnings ?? [],
+      };
+    }
+    return result;
   }
 
   return {
@@ -206,6 +245,8 @@ export const useSubtitleSourcesStore = defineStore("subtitleSources", () => {
     testOpenSubtitlesConnection,
     testSubsourceConnection,
     sourceErrorHint,
+    clearDownloadReports,
+    downloadReportFor,
     searchOnlineSubtitle,
   };
 });

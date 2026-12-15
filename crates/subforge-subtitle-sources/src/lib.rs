@@ -109,10 +109,12 @@ pub struct OpenSubtitlesCredentials {
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum SubtitleSearchResult {
     Found {
-        /// The subtitle file's **contents**. The caller decides where it goes — this crate never
-        /// writes to disk, so the pipeline can put it in its work directory and the desktop can
-        /// put it beside the video.
-        text: String,
+        /// The subtitle file's raw **bytes**. The caller decides how to decode and where it goes
+        /// — this crate never writes to disk, so the pipeline can put it in its work directory
+        /// and the desktop can put it beside the video.
+        #[serde(skip)]
+        bytes: Vec<u8>,
+        file_name: Option<String>,
         source: String,
         matched_via: String,
     },
@@ -257,7 +259,8 @@ async fn try_opensubtitles(
         }
     };
 
-    let text = opensubtitles::download(
+    let file_name = matched.file_name.clone();
+    let bytes = opensubtitles::download(
         client,
         &api_root,
         &creds.api_key,
@@ -268,7 +271,8 @@ async fn try_opensubtitles(
     .await?;
 
     Ok(Some(SubtitleSearchResult::Found {
-        text,
+        bytes,
+        file_name,
         source: "opensubtitles".to_string(),
         matched_via: matched_via.to_string(),
     }))
@@ -310,11 +314,12 @@ async fn try_subsource(
         None => return Ok(None),
     };
 
-    let text = subsource::download(client, base_url, api_key, user_agent, subtitle.subtitle_id)
+    let bytes = subsource::download(client, base_url, api_key, user_agent, subtitle.subtitle_id)
         .await?;
 
     Ok(Some(SubtitleSearchResult::Found {
-        text,
+        bytes,
+        file_name: None,
         source: "subsource".to_string(),
         matched_via: "title".to_string(),
     }))
@@ -387,9 +392,10 @@ mod orchestration_tests {
         .await;
 
         match result {
-            SubtitleSearchResult::Found { source, matched_via, .. } => {
+            SubtitleSearchResult::Found { bytes, source, matched_via, .. } => {
                 assert_eq!(source, "subsource");
                 assert_eq!(matched_via, "title");
+                assert_eq!(bytes, b"hi");
             }
             SubtitleSearchResult::NotFound { .. } => panic!("expected a match"),
         }

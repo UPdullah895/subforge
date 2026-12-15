@@ -111,7 +111,7 @@ pub async fn download(
     api_key: &str,
     user_agent: &str,
     subtitle_id: i64,
-) -> Result<String, SourceError> {
+) -> Result<Vec<u8>, SourceError> {
     let resp = client
         .get(format!("{base_url}/subtitles/{subtitle_id}/download"))
         .header("X-API-Key", api_key)
@@ -123,14 +123,14 @@ pub async fn download(
     extract_srt_from_zip(&zip_bytes)
 }
 
-fn extract_srt_from_zip(zip_bytes: &[u8]) -> Result<String, SourceError> {
+fn extract_srt_from_zip(zip_bytes: &[u8]) -> Result<Vec<u8>, SourceError> {
     let mut archive =
         zip::ZipArchive::new(Cursor::new(zip_bytes)).map_err(|e| SourceError::Zip(e.to_string()))?;
     for i in 0..archive.len() {
         let mut file = archive.by_index(i).map_err(|e| SourceError::Zip(e.to_string()))?;
         if file.name().to_lowercase().ends_with(".srt") {
-            let mut contents = String::new();
-            file.read_to_string(&mut contents)?;
+            let mut contents = Vec::new();
+            file.read_to_end(&mut contents)?;
             return Ok(contents);
         }
     }
@@ -233,10 +233,40 @@ mod tests {
             .await;
 
         let client = reqwest::Client::new();
-        let text = download(&client, &server.url(), "test-key", "SubForge v0.1", 999)
+        let bytes = download(&client, &server.url(), "test-key", "SubForge v0.1", 999)
             .await
             .unwrap();
-        assert!(text.contains("Hi"));
+        assert!(String::from_utf8_lossy(&bytes).contains("Hi"));
+    }
+
+    #[tokio::test]
+    async fn download_keeps_non_utf8_bytes_from_the_zip() {
+        use std::io::Write;
+        let raw = b"1\r\n00:00:01,000 --> 00:00:02,000\r\n\xc7\xe1\xd3\xe1\xc7\xe3\r\n";
+        let mut zip_bytes = Vec::new();
+        {
+            let mut writer = zip::ZipWriter::new(std::io::Cursor::new(&mut zip_bytes));
+            writer
+                .start_file::<_, ()>("windows-1256.srt", zip::write::FileOptions::default())
+                .unwrap();
+            writer.write_all(raw).unwrap();
+            writer.finish().unwrap();
+        }
+
+        let mut server = mockito::Server::new_async().await;
+        let _m = server
+            .mock("GET", "/subtitles/999/download")
+            .with_status(200)
+            .with_header("content-type", "application/zip")
+            .with_body(zip_bytes)
+            .create_async()
+            .await;
+
+        let client = reqwest::Client::new();
+        let bytes = download(&client, &server.url(), "test-key", "SubForge v0.1", 999)
+            .await
+            .unwrap();
+        assert_eq!(bytes, raw);
     }
 
     #[tokio::test]

@@ -140,9 +140,10 @@ pub fn searcher(work_dir: PathBuf) -> Result<SearchFn, String> {
             &subsource_key,
             &agent,
         ));
-        let SubtitleSearchResult::Found { text, source, .. } = result else {
+        let SubtitleSearchResult::Found { bytes, source, .. } = result else {
             return Ok(None);
         };
+        let (text, _) = subforge_core::subtitle::encoding::decode(&bytes);
 
         let stem = Path::new(file)
             .file_stem()

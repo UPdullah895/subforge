@@ -6,6 +6,7 @@ import Modal from "./Modal.vue";
 import { useBatchStore } from "../stores/batchStore";
 import { useAppStore } from "../stores/appStore";
 import { useBatchJobsStore, type BatchJob, type BatchStage } from "../stores/batchJobsStore";
+import { useSubtitleSourcesStore } from "../stores/subtitleSourcesStore";
 import { useTranslateStore, type EngineType } from "../stores/translateStore";
 import { isDeeplSupported } from "../utils/languageNames";
 import {
@@ -31,6 +32,7 @@ const emit = defineEmits<{
 
 const batchStore = useBatchStore();
 const batchJobsStore = useBatchJobsStore();
+const subtitleSourcesStore = useSubtitleSourcesStore();
 const translateStore = useTranslateStore();
 const appStore = useAppStore();
 
@@ -296,6 +298,7 @@ async function startPipeline() {
   starting.value = true;
   try {
     await persistDefaults();
+    subtitleSourcesStore.clearDownloadReports();
     await batchJobsStore.start(
       {
         provider: provider.value,
@@ -322,6 +325,36 @@ function stageLabel(stage: BatchStage): string {
 
 function isJobActive(job: BatchJob): boolean {
   return !!job.jobId && !["done", "error", "cancelled", "skipped"].includes(job.stage);
+}
+
+const UNPARSED_WARNING = "could not parse the subtitle; saved unchanged";
+
+function downloadNotices(job: BatchJob): string[] {
+  if (job.stage !== "done") return [];
+  const report = subtitleSourcesStore.downloadReportFor(job.path, job.lang);
+  if (!report) return [];
+  const notices: string[] = [];
+  if (report.encoding && report.encoding.toLowerCase() !== "utf-8") {
+    notices.push(
+      t("autoTranslate.encodingConverted", { encoding: report.encoding })
+    );
+  }
+  if (report.release_mismatch) {
+    notices.push(
+      t("autoTranslate.releaseMismatch", { detail: report.release_mismatch })
+    );
+  }
+  if (report.warnings.length > 0) {
+    notices.push(
+      t("autoTranslate.downloadWarnings", { count: report.warnings.length })
+    );
+    for (const warning of report.warnings) {
+      notices.push(
+        warning === UNPARSED_WARNING ? t("autoTranslate.unparsed") : warning
+      );
+    }
+  }
+  return notices;
 }
 </script>
 
@@ -681,6 +714,13 @@ function isJobActive(job: BatchJob): boolean {
             />
           </div>
           <p v-if="job.message" class="text-xs text-text-muted mt-1.5">{{ job.message }}</p>
+          <p
+            v-for="(notice, index) in downloadNotices(job)"
+            :key="index"
+            class="text-xs text-warning mt-1"
+          >
+            {{ notice }}
+          </p>
           <button
             v-if="job.needsTranscription"
             class="mt-2 inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90"
