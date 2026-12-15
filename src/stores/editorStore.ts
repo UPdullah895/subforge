@@ -1,6 +1,7 @@
 import { computed, ref } from "vue";
 import { defineStore } from "pinia";
 import { apiInvoke } from "../api/client";
+import { splitText } from "../utils/timelineMath";
 
 export interface EditorStream {
   index: number;
@@ -48,6 +49,12 @@ export interface EditorChapter {
   timeMs: number;
   endMs: number;
   title: string;
+}
+
+export interface EditorMarker {
+  id: string;
+  timeMs: number;
+  label: string;
 }
 
 export interface EditorWaveform {
@@ -107,6 +114,7 @@ export const useEditorStore = defineStore("editor", () => {
   const previewPath = ref<string | null>(null);
   const waveform = ref<EditorWaveform | null>(null);
   const chapters = ref<EditorChapter[]>([]);
+  const markers = ref<EditorMarker[]>([]);
   const waveformLoading = ref(false);
   const loading = ref(false);
   const error = ref<string | null>(null);
@@ -321,6 +329,50 @@ export const useEditorStore = defineStore("editor", () => {
     chapters.value = chapters.value.filter((chapter) => chapter.id !== id);
   }
 
+  function addMarker(timeMs = currentMs.value, label?: string): EditorMarker {
+    const marker: EditorMarker = {
+      id: `marker-${nextId++}`,
+      timeMs: Math.max(0, Math.round(timeMs)),
+      label: label ?? `Marker ${markers.value.length + 1}`,
+    };
+    markers.value.push(marker);
+    markers.value.sort((a, b) => a.timeMs - b.timeMs);
+    return marker;
+  }
+
+  function updateMarker(
+    id: string,
+    patch: Partial<Pick<EditorMarker, "timeMs" | "label">>
+  ): void {
+    const marker = markers.value.find((entry) => entry.id === id);
+    if (!marker) return;
+    if (patch.timeMs !== undefined) marker.timeMs = Math.max(0, Math.round(patch.timeMs));
+    if (patch.label !== undefined) marker.label = patch.label;
+    markers.value.sort((a, b) => a.timeMs - b.timeMs);
+  }
+
+  function removeMarker(id: string): void {
+    markers.value = markers.value.filter((marker) => marker.id !== id);
+  }
+
+  function clearMarkers(): void {
+    markers.value = [];
+  }
+
+  function convertMarkerToChapter(id: string): void {
+    const marker = markers.value.find((entry) => entry.id === id);
+    if (!marker) return;
+    const start = Math.max(0, Math.round(marker.timeMs));
+    chapters.value.push({
+      id: `chapter-${nextId++}`,
+      timeMs: start,
+      endMs: start + 5000,
+      title: marker.label || `Chapter ${chapters.value.length + 1}`,
+    });
+    chapters.value.sort((a, b) => a.timeMs - b.timeMs);
+    markers.value = markers.value.filter((entry) => entry.id !== id);
+  }
+
   function renameChapter(id: string, title: string): void {
     const chapter = chapters.value.find((entry) => entry.id === id);
     if (chapter) chapter.title = title;
@@ -395,6 +447,59 @@ export const useEditorStore = defineStore("editor", () => {
     }
   }
 
+  function splitCue(id: string, atMs: number): EditorCue | null {
+    const cue = cues.value.find((entry) => entry.id === id);
+    if (!cue) return null;
+    const at = Math.round(atMs);
+    if (!(atMs > cue.startMs && atMs < cue.endMs)) return null;
+    if (!(at > cue.startMs && at < cue.endMs)) return null;
+    const ratio = (at - cue.startMs) / (cue.endMs - cue.startMs);
+    const [firstText, secondText] = splitText(cue.text, ratio);
+    pushHistory();
+    const originalEnd = cue.endMs;
+    const index = cues.value.indexOf(cue);
+    const second: EditorCue = {
+      id: `split-${nextId++}`,
+      sourceIndex: cue.sourceIndex,
+      startMs: at,
+      endMs: originalEnd,
+      text: secondText,
+      comment: cue.comment,
+    };
+    cue.endMs = at;
+    cue.text = firstText;
+    cues.value.splice(index + 1, 0, second);
+    return second;
+  }
+
+  function rippleDelete(ids: string[]): number {
+    const unique = new Set(ids);
+    const removed = cues.value.filter((cue) => unique.has(cue.id));
+    if (!removed.length) return 0;
+    pushHistory();
+    const earliestStart = Math.min(...removed.map((cue) => cue.startMs));
+    const totalDuration = removed.reduce(
+      (sum, cue) => sum + Math.max(0, cue.endMs - cue.startMs),
+      0
+    );
+    const removedIds = new Set(removed.map((cue) => cue.id));
+    const remaining: EditorCue[] = [];
+    for (const cue of cues.value) {
+      if (removedIds.has(cue.id)) continue;
+      if (cue.startMs >= earliestStart) {
+        const shift = totalDuration;
+        cue.startMs = Math.max(0, cue.startMs - shift);
+        cue.endMs = Math.max(cue.startMs, cue.endMs - shift);
+      }
+      remaining.push(cue);
+    }
+    cues.value = remaining;
+    if (selectedId.value && removedIds.has(selectedId.value)) {
+      selectedId.value = remaining[0]?.id ?? null;
+    }
+    return removed.length;
+  }
+
   function offset(ms: number): void {
     if (!Number.isFinite(ms) || ms === 0) return;
     pushHistory();
@@ -440,6 +545,7 @@ export const useEditorStore = defineStore("editor", () => {
     waveform.value = null;
     previewPath.value = null;
     chapters.value = [];
+    markers.value = [];
     savedJson.value = "[]";
     undoStack.value = [];
     redoStack.value = [];
@@ -457,6 +563,7 @@ export const useEditorStore = defineStore("editor", () => {
     currentMs,
     durationMs,
     chapters,
+    markers,
     zoom,
     maxZoom,
     previewPath,
@@ -481,6 +588,8 @@ export const useEditorStore = defineStore("editor", () => {
     editCue,
     addCue,
     deleteCue,
+    splitCue,
+    rippleDelete,
     offset,
     retime,
     setCueFromPlayhead,
@@ -489,6 +598,11 @@ export const useEditorStore = defineStore("editor", () => {
     replaceChapters,
     removeChapter,
     renameChapter,
+    addMarker,
+    updateMarker,
+    removeMarker,
+    clearMarkers,
+    convertMarkerToChapter,
     undo,
     redo,
     resetDocument,

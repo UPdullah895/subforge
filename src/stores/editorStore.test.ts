@@ -123,4 +123,125 @@ describe("editor store", () => {
     expect((request.cues as Array<{ startMs: number }>)[0].startMs).toBe(1000);
     expect(store.dirty).toBe(false);
   });
+
+  it("splits a cue at the playhead with one undo entry", () => {
+    const store = useEditorStore();
+    store.cues = [
+      {
+        id: "cue-a",
+        sourceIndex: 7,
+        startMs: 1000,
+        endMs: 5000,
+        text: "Hello brave world",
+        comment: true,
+      },
+    ];
+    const second = store.splitCue("cue-a", 3000);
+    expect(second).not.toBeNull();
+    expect(store.cues).toHaveLength(2);
+    expect(store.cues[0]).toMatchObject({
+      id: "cue-a",
+      sourceIndex: 7,
+      startMs: 1000,
+      endMs: 3000,
+      text: "Hello brave",
+      comment: true,
+    });
+    expect(store.cues[1]).toMatchObject({
+      sourceIndex: 7,
+      startMs: 3000,
+      endMs: 5000,
+      text: " world",
+      comment: true,
+    });
+    store.undo();
+    expect(store.cues).toEqual([
+      {
+        id: "cue-a",
+        sourceIndex: 7,
+        startMs: 1000,
+        endMs: 5000,
+        text: "Hello brave world",
+        comment: true,
+      },
+    ]);
+  });
+
+  it("rejects a split outside a cue and keeps text without whitespace whole", () => {
+    const store = useEditorStore();
+    store.cues = [
+      {
+        id: "cue-a",
+        sourceIndex: 0,
+        startMs: 1000,
+        endMs: 2000,
+        text: "Hello",
+        comment: false,
+      },
+    ];
+    expect(store.splitCue("cue-a", 1000)).toBeNull();
+    expect(store.splitCue("cue-a", 2000)).toBeNull();
+    expect(store.splitCue("cue-a", 2500)).toBeNull();
+    expect(store.splitCue("missing", 1500)).toBeNull();
+    expect(store.cues).toHaveLength(1);
+    expect(store.canUndo).toBe(false);
+    expect(store.splitCue("cue-a", 1500)).not.toBeNull();
+    expect(store.cues[0].text).toBe("Hello");
+    expect(store.cues[1].text).toBe("");
+  });
+
+  it("ripple deletes cues and closes the gap on later cues, clamped at zero", () => {
+    const store = useEditorStore();
+    store.cues = [
+      { id: "a", sourceIndex: 0, startMs: 0, endMs: 1000, text: "a", comment: false },
+      { id: "b", sourceIndex: 1, startMs: 1000, endMs: 2000, text: "b", comment: false },
+      { id: "c", sourceIndex: 2, startMs: 2500, endMs: 3000, text: "c", comment: false },
+    ];
+    const removed = store.rippleDelete(["a", "b"]);
+    expect(removed).toBe(2);
+    expect(store.cues).toHaveLength(1);
+    expect(store.cues[0]).toMatchObject({ id: "c", startMs: 500, endMs: 1000 });
+    store.undo();
+    expect(store.cues.map((cue) => cue.startMs)).toEqual([0, 1000, 2500]);
+    expect(store.rippleDelete([])).toBe(0);
+    expect(store.cues[0]).toMatchObject({ startMs: 0, endMs: 1000 });
+  });
+
+  it("ripple delete clamps shifted cues at zero", () => {
+    const store = useEditorStore();
+    store.cues = [
+      { id: "a", sourceIndex: 0, startMs: 1000, endMs: 1500, text: "a", comment: false },
+      { id: "b", sourceIndex: 1, startMs: 1200, endMs: 1800, text: "b", comment: false },
+      { id: "c", sourceIndex: 2, startMs: 1900, endMs: 2200, text: "c", comment: false },
+    ];
+    expect(store.rippleDelete(["a"])).toBe(1);
+    expect(store.cues[0]).toMatchObject({ id: "b", startMs: 700, endMs: 1300 });
+    expect(store.cues[1]).toMatchObject({ id: "c", startMs: 1400, endMs: 1700 });
+  });
+
+  it("manages session markers without touching the undo stack", () => {
+    const store = useEditorStore();
+    store.setCurrent(4000);
+    store.addMarker(4000);
+    store.addMarker(1000, "Intro");
+    expect(store.markers.map((marker) => marker.timeMs)).toEqual([1000, 4000]);
+    expect(store.markers[0].label).toBe("Intro");
+    expect(store.canUndo).toBe(false);
+    const id = store.markers[0].id;
+    store.updateMarker(id, { timeMs: 2500, label: "Opening" });
+    expect(store.markers[0]).toMatchObject({ timeMs: 2500, label: "Opening" });
+    store.removeMarker(id);
+    expect(store.markers).toHaveLength(1);
+    expect(store.canUndo).toBe(false);
+    const end = store.addMarker(6000, "End");
+    store.convertMarkerToChapter(end.id);
+    expect(store.markers).toHaveLength(1);
+    expect(store.chapters).toHaveLength(1);
+    expect(store.chapters[0]).toMatchObject({ timeMs: 6000, title: "End" });
+    store.clearMarkers();
+    expect(store.markers).toHaveLength(0);
+    store.addMarker(9000, "Keep");
+    store.resetDocument();
+    expect(store.markers).toHaveLength(0);
+  });
 });
