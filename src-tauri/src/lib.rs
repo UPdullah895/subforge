@@ -105,6 +105,7 @@ pub fn run() {
             subtitle_cmds::clean_subtitle,
             subtitle_cmds::check_subtitle_sync,
             subtitle_cmds::fix_subtitle_sync,
+            subtitle_cmds::preview_subtitle_retime,
             subtitle_cmds::set_track_metadata,
             subtitle_cmds::get_tool_registry,
             subtitle_cmds::get_tool_status,

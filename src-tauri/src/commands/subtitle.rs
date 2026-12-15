@@ -482,6 +482,89 @@ fn check_subtitle_sync_at(request: SyncCheckRequest) -> Result<SyncCheckResponse
     })
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct RetimeSample {
+    pub before: i64,
+    pub after: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RetimePreview {
+    pub cue_count: usize,
+    pub first_start_ms: i64,
+    pub last_end_ms: i64,
+    pub first_start_after_ms: i64,
+    pub last_end_after_ms: i64,
+    pub samples: Vec<RetimeSample>,
+}
+
+/// Preview a frame-rate change and/or shift without writing anything to disk.
+#[tauri::command]
+pub async fn preview_subtitle_retime(
+    input: String,
+    milliseconds: i64,
+    from_fps: Option<f64>,
+    to_fps: Option<f64>,
+) -> Result<RetimePreview, String> {
+    blocking(move || preview_subtitle_retime_at(&input, milliseconds, from_fps, to_fps)).await
+}
+
+fn preview_subtitle_retime_at(
+    input: &str,
+    milliseconds: i64,
+    from_fps: Option<f64>,
+    to_fps: Option<f64>,
+) -> Result<RetimePreview, String> {
+    use subforge_core::subtitle::sync::{apply_fix, SyncFix};
+
+    let doc =
+        subtitle::SubtitleDoc::load(Path::new(input)).map_err(|e| e.to_string())?;
+    let mut after = doc.clone();
+    apply_fix(
+        &mut after,
+        &SyncFix {
+            from_fps,
+            to_fps,
+            shift_ms: Some(milliseconds),
+        },
+    )
+    .map_err(|e| e.to_string())?;
+
+    let cue_count = doc.cues.len();
+    let samples = if cue_count == 0 {
+        Vec::new()
+    } else {
+        let count = cue_count.min(5);
+        let mut indices: Vec<usize> = Vec::new();
+        for i in 0..count {
+            let index = if count == 1 {
+                0
+            } else {
+                i * (cue_count - 1) / (count - 1)
+            };
+            if indices.last().copied() != Some(index) {
+                indices.push(index);
+            }
+        }
+        indices
+            .into_iter()
+            .map(|i| RetimeSample {
+                before: doc.cues[i].start_ms,
+                after: after.cues[i].start_ms,
+            })
+            .collect()
+    };
+
+    Ok(RetimePreview {
+        cue_count,
+        first_start_ms: doc.cues.first().map(|c| c.start_ms).unwrap_or(0),
+        last_end_ms: doc.cues.last().map(|c| c.end_ms).unwrap_or(0),
+        first_start_after_ms: after.cues.first().map(|c| c.start_ms).unwrap_or(0),
+        last_end_after_ms: after.cues.last().map(|c| c.end_ms).unwrap_or(0),
+        samples,
+    })
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct SyncFixRequest {
     pub input: String,
@@ -682,6 +765,62 @@ mod tests {
         let text = std::fs::read_to_string(&input).unwrap();
         assert!(text.contains("ترجمة: فريق المثال"));
         assert!(!text.contains("example.com"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn retime_preview_shifts_without_writing() {
+        let dir = temp_dir();
+        let input = dir.join("episode.srt");
+        let original = "1\n00:00:01,000 --> 00:00:02,000\nOne\n\n2\n00:00:03,000 --> 00:00:04,000\nTwo\n\n3\n00:01:38,000 --> 00:01:40,000\nThree\n";
+        std::fs::write(&input, original).unwrap();
+
+        let preview = preview_subtitle_retime_at(
+            &input.to_string_lossy(),
+            1000,
+            None,
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(preview.cue_count, 3);
+        assert_eq!(preview.first_start_ms, 1_000);
+        assert_eq!(preview.last_end_ms, 100_000);
+        assert_eq!(preview.first_start_after_ms, 2_000);
+        assert_eq!(preview.last_end_after_ms, 101_000);
+        assert!(!preview.samples.is_empty());
+        assert!(preview.samples.len() <= 5);
+        assert_eq!(preview.samples[0].before, 1_000);
+        assert_eq!(preview.samples[0].after, 2_000);
+        // Preview never writes: the source is unchanged and no new files exist.
+        assert_eq!(std::fs::read_to_string(&input).unwrap(), original);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn retime_preview_applies_stretch_then_shift() {
+        let dir = temp_dir();
+        let input = dir.join("episode.srt");
+        std::fs::write(
+            &input,
+            "1\n00:00:10,000 --> 00:00:12,000\nHello\n\n2\n00:01:40,000 --> 00:01:42,000\nBye\n",
+        )
+        .unwrap();
+
+        let preview = preview_subtitle_retime_at(
+            &input.to_string_lossy(),
+            -1000,
+            Some(25.0),
+            Some(23.976),
+        )
+        .unwrap();
+
+        // Same maths as SyncFix: 10 s * 25/23.976 - 1 s = 9.427 s.
+        assert_eq!(preview.first_start_ms, 10_000);
+        assert_eq!(preview.first_start_after_ms, 9_427);
+        // 102 s * 25/23.976 - 1 s = 105.356 s.
+        assert_eq!(preview.last_end_after_ms, 105_356);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

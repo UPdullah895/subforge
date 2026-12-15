@@ -109,7 +109,12 @@
       "overwrite": "Overwrite the original file (a .bak copy is kept)",
       "apply": "Apply fix",
       "applying": "Applying...",
-      "done": "Fixed subtitle written to {path}"
+      "done": "Fixed subtitle written to {path}",
+      "manualTitle": "Manual adjustment",
+      "offsetMs": "Offset (ms)",
+      "preview": "Preview",
+      "previewResult": "{count} cues: first {before} → {after}, last {before2} → {after2}",
+      "nothingToApply": "Nothing to apply"
     },
     "clean": {
       "title": "Remove translator credits & ads",
