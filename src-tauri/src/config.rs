@@ -27,6 +27,10 @@ fn default_mcp_port() -> u16 {
     8091
 }
 
+fn default_editor_seek_lead_ms() -> u32 {
+    500
+}
+
 /// Version written into freshly created configs; older files deserialise as 0.
 pub const CURRENT_CONFIG_VERSION: u32 = 1;
 
@@ -94,6 +98,8 @@ pub struct AppConfig {
     pub mcp_port: u16,
     #[serde(default)]
     pub mcp_binary_path: Option<String>,
+    #[serde(default = "default_editor_seek_lead_ms")]
+    pub editor_seek_lead_ms: u32,
 }
 
 impl Default for AppConfig {
@@ -131,6 +137,7 @@ impl Default for AppConfig {
             mcp_transport: default_mcp_transport(),
             mcp_port: default_mcp_port(),
             mcp_binary_path: None,
+            editor_seek_lead_ms: default_editor_seek_lead_ms(),
         }
     }
 }

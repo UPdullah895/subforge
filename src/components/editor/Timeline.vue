@@ -36,6 +36,7 @@ const props = withDefaults(
     videoTitle?: string;
     tool?: "select" | "razor";
     snapping?: boolean;
+    seekLeadMs?: number;
   }>(),
   {
     chapters: () => [],
@@ -43,6 +44,7 @@ const props = withDefaults(
     videoTitle: "",
     tool: "select",
     snapping: true,
+    seekLeadMs: 500,
   }
 );
 
@@ -52,6 +54,7 @@ const emit = defineEmits<{
   (e: "update-cue", payload: { id: string; startMs: number; endMs: number }): void;
   (e: "split-cue", payload: { id: string; atMs: number }): void;
   (e: "add-marker", timeMs: number): void;
+  (e: "remove-marker", id: string): void;
   (e: "update:zoom", zoom: number): void;
   (e: "zoom-to-selection"): void;
   (e: "viewport-change", payload: { startMs: number; endMs: number }): void;
@@ -160,14 +163,17 @@ const viewportWidthPct = computed(() =>
   Math.max(0.5, Math.min(100, (visibleMs.value / duration.value) * 100))
 );
 
+const MIN_CLIP_MS = 50;
+
 let observer: ResizeObserver | null = null;
 const drag = ref<{
   id: string;
   mode: "move" | "start" | "end";
-  originMs: number;
+  originClientX: number;
   startMs: number;
   endMs: number;
 } | null>(null);
+const preview = ref<{ startMs: number; endMs: number } | null>(null);
 let scrubbing = false;
 let minimapDrag: {
   offsetMs: number;
@@ -200,9 +206,9 @@ function plainText(text: string): string {
 }
 
 function cueStyle(cue: Cue): Record<string, string> {
-  const preview = drag.value?.id === cue.id ? drag.value : null;
-  const startMs = preview?.startMs ?? cue.startMs;
-  const cueEnd = preview?.endMs ?? cue.endMs;
+  const previewCue = drag.value?.id === cue.id ? preview.value : null;
+  const startMs = previewCue?.startMs ?? cue.startMs;
+  const cueEnd = previewCue?.endMs ?? cue.endMs;
   const left = xFor(startMs);
   const width = Math.max(3, xFor(cueEnd) - left);
   return {
@@ -326,10 +332,11 @@ function onCueDown(event: PointerEvent, cue: Cue, mode: "move" | "start" | "end"
   drag.value = {
     id: cue.id,
     mode,
-    originMs: contentMs(event, parent),
+    originClientX: event.clientX,
     startMs: cue.startMs,
     endMs: cue.endMs,
   };
+  preview.value = null;
   snapGuideMs.value = null;
   window.addEventListener("pointermove", onDragMove);
   window.addEventListener("pointerup", onDragUp, { once: true });
@@ -337,20 +344,18 @@ function onCueDown(event: PointerEvent, cue: Cue, mode: "move" | "start" | "end"
 }
 
 function onDragMove(event: PointerEvent): void {
-  if (!drag.value || !tracks.value) return;
-  const content = tracks.value.querySelector(".sub-track .track-content") as HTMLElement | null;
-  if (!content) return;
-  const ms = contentMs(event, content);
-  const delta = ms - drag.value.originMs;
+  if (!drag.value) return;
+  const deltaMs =
+    ((event.clientX - drag.value.originClientX) / Math.max(0.1, props.zoom)) * 1000;
   let startMs = drag.value.startMs;
   let endMs = drag.value.endMs;
   if (drag.value.mode === "move") {
-    startMs = Math.max(0, drag.value.startMs + delta);
-    endMs = startMs + (drag.value.endMs - drag.value.startMs);
+    startMs = drag.value.startMs + deltaMs;
+    endMs = drag.value.endMs + deltaMs;
   } else if (drag.value.mode === "start") {
-    startMs = Math.max(0, Math.min(drag.value.endMs, drag.value.startMs + delta));
+    startMs = drag.value.startMs + deltaMs;
   } else {
-    endMs = Math.max(drag.value.startMs, drag.value.endMs + delta);
+    endMs = drag.value.endMs + deltaMs;
   }
 
   const snappingAllowed = props.snapping && !event.altKey;
@@ -377,22 +382,31 @@ function onDragMove(event: PointerEvent): void {
       }
     } else if (drag.value.mode === "start") {
       const snapped = resolveSnap(startMs, candidates, thresholdMs);
-      startMs = Math.max(0, snapped.snapped ? snapped.ms : startMs);
+      startMs = snapped.snapped ? snapped.ms : startMs;
       snapGuideMs.value = snapped.snapped ? startMs : null;
     } else {
       const snapped = resolveSnap(endMs, candidates, thresholdMs);
-      endMs = Math.max(drag.value.startMs, snapped.snapped ? snapped.ms : endMs);
+      endMs = snapped.snapped ? snapped.ms : endMs;
       snapGuideMs.value = snapped.snapped ? endMs : null;
     }
   } else {
     snapGuideMs.value = null;
   }
-  if (drag.value.mode === "move" && startMs < 0) {
-    endMs -= startMs;
-    startMs = 0;
+
+  const maxEnd = props.durationMs > 0 ? props.durationMs : Number.POSITIVE_INFINITY;
+  if (drag.value.mode === "move") {
+    const length = drag.value.endMs - drag.value.startMs;
+    startMs = Math.max(0, Math.min(startMs, Math.max(0, maxEnd - length)));
+    endMs = startMs + length;
+  } else if (drag.value.mode === "start") {
+    startMs = Math.max(0, Math.min(startMs, drag.value.endMs - MIN_CLIP_MS));
+    endMs = drag.value.endMs;
+  } else {
+    const minEnd = drag.value.startMs + MIN_CLIP_MS;
+    endMs = Math.max(minEnd, Math.min(endMs, maxEnd));
+    startMs = drag.value.startMs;
   }
-  drag.value.startMs = startMs;
-  drag.value.endMs = endMs;
+  preview.value = { startMs, endMs };
 }
 
 function onDragUp(): void {
@@ -400,19 +414,21 @@ function onDragUp(): void {
   snapGuideMs.value = null;
   if (drag.value) {
     const current = drag.value;
+    const final = preview.value ?? { startMs: current.startMs, endMs: current.endMs };
     emit("update-cue", {
       id: current.id,
-      startMs: current.startMs,
-      endMs: current.endMs,
+      startMs: final.startMs,
+      endMs: final.endMs,
     });
   }
   drag.value = null;
+  preview.value = null;
 }
 
 function onCueDoubleClick(event: MouseEvent, cue: Cue): void {
   if (props.tool === "razor") return;
   event.stopPropagation();
-  emit("seek", Math.max(0, cue.startMs - 2000));
+  emit("seek", Math.max(0, cue.startMs - props.seekLeadMs));
 }
 
 function onMinimapDown(event: PointerEvent): void {
@@ -533,7 +549,7 @@ watch(
   () => [props.chapters, props.currentMs, props.durationMs],
   () => {
     viewStart.value = clampView(viewStart.value);
-    revealPlayhead();
+    if (drag.value === null) revealPlayhead();
   }
 );
 watch(
@@ -596,6 +612,7 @@ watch(
             :aria-label="marker.label"
             @pointerdown.stop.prevent="onMarkerClick(marker)"
             @dblclick.stop
+            @contextmenu.prevent="emit('remove-marker', marker.id)"
           >
             <span class="marker-pole" />
             <span class="marker-flag-body" />

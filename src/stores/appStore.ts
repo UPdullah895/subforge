@@ -38,6 +38,7 @@ export interface AppConfig {
   mcp_transport?: string;
   mcp_port?: number;
   mcp_binary_path?: string;
+  editor_seek_lead_ms?: number;
 }
 
 export interface ToolInfo {

@@ -27,17 +27,15 @@ const byText = (w: ReturnType<typeof mountToolbar>, text: string) =>
 describe("EditorToolbar", () => {
   it("disables the editing actions when there is nothing to act on", () => {
     const w = mountToolbar();
-    expect(w.get('[title="Save the edited subtitle file"]').attributes("disabled")).toBeDefined();
-    expect(w.get('[title="Undo"]').attributes("disabled")).toBeDefined();
-    expect(w.get('[title="Redo"]').attributes("disabled")).toBeDefined();
-    expect(byText(w, "Add cue").attributes("disabled")).toBeDefined();
-    const deleteButton = w
-      .findAll("button")
-      .find((b) => b.text().trim() === "" && !b.attributes("title"))!;
+    expect(w.get('[data-testid="tool-editor.save"]').attributes("disabled")).toBeDefined();
+    expect(w.get('[data-testid="tool-editor.undo"]').attributes("disabled")).toBeDefined();
+    expect(w.get('[data-testid="tool-editor.redo"]').attributes("disabled")).toBeDefined();
+    expect(w.get('[data-testid="tool-editor.addCue"]').attributes("disabled")).toBeDefined();
+    const deleteButton = w.get('[data-testid="tool-editor.delete"]');
     expect(deleteButton.attributes("disabled")).toBeDefined();
-    expect(byText(w, "Start at playhead").attributes("disabled")).toBeDefined();
-    expect(byText(w, "End at playhead").attributes("disabled")).toBeDefined();
-    expect(w.get('[title="Merge the subtitle and chapters into the video without re-encoding"]').attributes("disabled")).toBeDefined();
+    expect(w.get('[data-testid="tool-editor.setStartAtPlayhead"]').attributes("disabled")).toBeDefined();
+    expect(w.get('[data-testid="tool-editor.setEndAtPlayhead"]').attributes("disabled")).toBeDefined();
+    expect(w.get('[data-testid="tool-editor.mergeVideo"]').attributes("disabled")).toBeDefined();
   });
 
   it("enables the actions and emits their events when state allows them", async () => {
@@ -49,20 +47,18 @@ describe("EditorToolbar", () => {
       hasSelection: true,
       canMerge: true,
     });
-    expect(w.get('[title="Save the edited subtitle file"]').attributes("disabled")).toBeUndefined();
-    await w.get('[title="Open video"]').trigger("click");
-    await w.get('[title="Open subtitle"]').trigger("click");
-    await w.get('[title="Save the edited subtitle file"]').trigger("click");
-    await w.get('[title="Undo"]').trigger("click");
-    await w.get('[title="Redo"]').trigger("click");
-    await byText(w, "Add cue").trigger("click");
-    const deleteButton = w
-      .findAll("button")
-      .find((b) => b.text().trim() === "" && !b.attributes("title"))!;
+    expect(w.get('[data-testid="tool-editor.save"]').attributes("disabled")).toBeUndefined();
+    await w.get('[data-testid="tool-editor.openVideo"]').trigger("click");
+    await w.get('[data-testid="tool-editor.openSubtitle"]').trigger("click");
+    await w.get('[data-testid="tool-editor.save"]').trigger("click");
+    await w.get('[data-testid="tool-editor.undo"]').trigger("click");
+    await w.get('[data-testid="tool-editor.redo"]').trigger("click");
+    await w.get('[data-testid="tool-editor.addCue"]').trigger("click");
+    const deleteButton = w.get('[data-testid="tool-editor.delete"]');
     await deleteButton.trigger("click");
-    await byText(w, "Start at playhead").trigger("click");
-    await byText(w, "End at playhead").trigger("click");
-    await w.get('[title="Merge the subtitle and chapters into the video without re-encoding"]').trigger("click");
+    await w.get('[data-testid="tool-editor.setStartAtPlayhead"]').trigger("click");
+    await w.get('[data-testid="tool-editor.setEndAtPlayhead"]').trigger("click");
+    await w.get('[data-testid="tool-editor.mergeVideo"]').trigger("click");
 
     expect(w.emitted("open-video")).toHaveLength(1);
     expect(w.emitted("open-subtitle")).toHaveLength(1);
@@ -114,15 +110,15 @@ describe("EditorToolbar", () => {
       canRippleDelete: true,
       canAddCue: true,
     });
-    expect(w.get('[title="Razor"]').attributes("aria-pressed")).toBe("true");
-    expect(w.get('[title="Select"]').attributes("aria-pressed")).toBe("false");
-    expect(w.get('[title="Snapping off"]').attributes("aria-pressed")).toBe("false");
-    await w.get('[title="Select"]').trigger("click");
-    await w.get('[title="Razor"]').trigger("click");
-    await w.get('[title="Snapping off"]').trigger("click");
-    await w.get('[title="Split at playhead"]').trigger("click");
-    await w.get('[title="Ripple delete"]').trigger("click");
-    await w.get('[title="Add marker"]').trigger("click");
+    expect(w.get('[data-testid="tool-timeline.razor"]').attributes("aria-pressed")).toBe("true");
+    expect(w.get('[data-testid="tool-timeline.select"]').attributes("aria-pressed")).toBe("false");
+    expect(w.get('[data-testid="tool-timeline.snapping"]').attributes("aria-pressed")).toBe("false");
+    await w.get('[data-testid="tool-timeline.select"]').trigger("click");
+    await w.get('[data-testid="tool-timeline.razor"]').trigger("click");
+    await w.get('[data-testid="tool-timeline.snapping"]').trigger("click");
+    await w.get('[data-testid="tool-timeline.splitAtPlayhead"]').trigger("click");
+    await w.get('[data-testid="tool-editor.rippleDelete"]').trigger("click");
+    await w.get('[data-testid="tool-timeline.addMarker"]').trigger("click");
     expect(w.emitted("update:tool")).toEqual([["select"], ["razor"]]);
     expect(w.emitted("toggle-snapping")).toHaveLength(1);
     expect(w.emitted("split-at-playhead")).toHaveLength(1);
@@ -132,9 +128,9 @@ describe("EditorToolbar", () => {
 
   it("disables the timeline editing actions when there is nothing to act on", () => {
     const w = mountToolbar();
-    expect(w.get('[title="Snapping on"]').attributes("aria-pressed")).toBe("true");
-    expect(w.get('[title="Split at playhead"]').attributes("disabled")).toBeDefined();
-    expect(w.get('[title="Ripple delete"]').attributes("disabled")).toBeDefined();
-    expect(w.get('[title="Add marker"]').attributes("disabled")).toBeDefined();
+    expect(w.get('[data-testid="tool-timeline.snapping"]').attributes("aria-pressed")).toBe("true");
+    expect(w.get('[data-testid="tool-timeline.splitAtPlayhead"]').attributes("disabled")).toBeDefined();
+    expect(w.get('[data-testid="tool-editor.rippleDelete"]').attributes("disabled")).toBeDefined();
+    expect(w.get('[data-testid="tool-timeline.addMarker"]').attributes("disabled")).toBeDefined();
   });
 });

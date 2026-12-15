@@ -906,7 +906,29 @@
     "convertToChapter": "Convert to chapter",
     "zoomToSelection": "Zoom to selection",
     "minimap": "Overview",
-    "timelineToolsHint": "V select · C razor · Ctrl+K split · Shift+Del ripple · N snapping · M marker · J K L shuttle"
+    "timelineToolsHint": "V select · C razor · Ctrl+K split · Shift+Del ripple · N snapping · M marker · J K L shuttle",
+    "seekLead": "Double-click lead-in",
+    "seekLeadDesc": "How far before a subtitle the player jumps when you double-click it.",
+    "seekLead250": "0.25 seconds",
+    "seekLead500": "0.5 seconds",
+    "seekLead1000": "1 second",
+    "removeMarker": "Remove marker",
+    "mergeWithNext": "Merge with next",
+    "prevMarker": "Previous marker",
+    "nextMarker": "Next marker"
+  },
+  "video": {
+    "playPause": "Play / Pause",
+    "shuttleBack": "Shuttle backward",
+    "shuttleStop": "Stop shuttle",
+    "shuttleForward": "Shuttle forward",
+    "seekBack": "Seek back 10 seconds",
+    "seekForward": "Seek forward 10 seconds",
+    "seekBackFar": "Seek back 30 seconds",
+    "seekForwardFar": "Seek forward 30 seconds",
+    "volumeUp": "Volume up",
+    "volumeDown": "Volume down",
+    "toggleOverlay": "Toggle subtitle overlay"
   },
   "languages": {
     "arabic": "Arabic",

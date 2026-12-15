@@ -219,29 +219,158 @@ describe("editor store", () => {
     expect(store.cues[1]).toMatchObject({ id: "c", startMs: 1400, endMs: 1700 });
   });
 
-  it("manages session markers without touching the undo stack", () => {
+  it("adds markers with undo and removes them undoably", () => {
     const store = useEditorStore();
-    store.setCurrent(4000);
     store.addMarker(4000);
     store.addMarker(1000, "Intro");
     expect(store.markers.map((marker) => marker.timeMs)).toEqual([1000, 4000]);
     expect(store.markers[0].label).toBe("Intro");
+    expect(store.canUndo).toBe(true);
+    store.undo();
+    expect(store.markers.map((marker) => marker.timeMs)).toEqual([4000]);
+    store.undo();
+    expect(store.markers).toHaveLength(0);
     expect(store.canUndo).toBe(false);
-    const id = store.markers[0].id;
-    store.updateMarker(id, { timeMs: 2500, label: "Opening" });
-    expect(store.markers[0]).toMatchObject({ timeMs: 2500, label: "Opening" });
+
+    const id = store.addMarker(2500, "Opening").id;
     store.removeMarker(id);
+    expect(store.markers).toHaveLength(0);
+    expect(store.canUndo).toBe(true);
+    store.undo();
     expect(store.markers).toHaveLength(1);
-    expect(store.canUndo).toBe(false);
-    const end = store.addMarker(6000, "End");
-    store.convertMarkerToChapter(end.id);
-    expect(store.markers).toHaveLength(1);
+    expect(store.markers[0]).toMatchObject({ timeMs: 2500, label: "Opening" });
+  });
+
+  it("converts a marker to a chapter as one undoable step", () => {
+    const store = useEditorStore();
+    const marker = store.addMarker(6000, "End");
+    store.convertMarkerToChapter(marker.id);
+    expect(store.markers).toHaveLength(0);
     expect(store.chapters).toHaveLength(1);
     expect(store.chapters[0]).toMatchObject({ timeMs: 6000, title: "End" });
-    store.clearMarkers();
-    expect(store.markers).toHaveLength(0);
-    store.addMarker(9000, "Keep");
-    store.resetDocument();
-    expect(store.markers).toHaveLength(0);
+    store.undo();
+    expect(store.markers).toHaveLength(1);
+    expect(store.markers[0]).toMatchObject({ timeMs: 6000, label: "End" });
+    expect(store.chapters).toHaveLength(0);
+  });
+
+  it("deletes many cues with one undo entry and restores the selection", () => {
+    const store = useEditorStore();
+    store.cues = [
+      { id: "a", sourceIndex: 0, startMs: 0, endMs: 1000, text: "a", comment: false },
+      { id: "b", sourceIndex: 1, startMs: 1000, endMs: 2000, text: "b", comment: false },
+      { id: "c", sourceIndex: 2, startMs: 2000, endMs: 3000, text: "c", comment: false },
+    ];
+    store.select("b");
+    store.deleteCues(["a", "b"]);
+    expect(store.cues.map((cue) => cue.id)).toEqual(["c"]);
+    expect(store.canUndo).toBe(true);
+    store.undo();
+    expect(store.cues.map((cue) => cue.id)).toEqual(["a", "b", "c"]);
+    expect(store.selectedId).toBe("b");
+    expect(store.canUndo).toBe(false);
+  });
+
+  it("shifts many cues with one undo entry and ignores a no-op shift", () => {
+    const store = useEditorStore();
+    store.cues = [
+      { id: "a", sourceIndex: 0, startMs: 100, endMs: 300, text: "a", comment: false },
+      { id: "b", sourceIndex: 1, startMs: 400, endMs: 600, text: "b", comment: false },
+    ];
+    store.shiftCues(["a", "b"], -200);
+    expect(store.cues[0]).toMatchObject({ startMs: 0, endMs: 100 });
+    expect(store.cues[1]).toMatchObject({ startMs: 200, endMs: 400 });
+    expect(store.canUndo).toBe(true);
+    store.undo();
+    expect(store.cues.map((cue) => cue.startMs)).toEqual([100, 400]);
+    expect(store.canUndo).toBe(false);
+    store.shiftCues(["a"], 0);
+    expect(store.canUndo).toBe(false);
+  });
+
+  it("sets selected cue edges from the playhead with one undo entry", () => {
+    const store = useEditorStore();
+    store.cues = [
+      { id: "a", sourceIndex: 0, startMs: 1000, endMs: 2000, text: "a", comment: false },
+      { id: "b", sourceIndex: 1, startMs: 3000, endMs: 4000, text: "b", comment: false },
+    ];
+    store.setCurrent(1500);
+    store.setCuesEdgeFromPlayhead(["a", "b"], "start");
+    expect(store.cues.map((cue) => cue.startMs)).toEqual([1500, 1500]);
+    expect(store.canUndo).toBe(true);
+    store.undo();
+    expect(store.cues.map((cue) => cue.startMs)).toEqual([1000, 3000]);
+    expect(store.canUndo).toBe(false);
+  });
+
+  it("applies clean edits in one undo entry", () => {
+    const store = useEditorStore();
+    store.cues = [
+      { id: "a", sourceIndex: 0, startMs: 0, endMs: 1000, text: "Hello", comment: false },
+      { id: "b", sourceIndex: 1, startMs: 1000, endMs: 2000, text: "World", comment: false },
+    ];
+    store.select("b");
+    store.applyCleanEdits([
+      { id: "a", text: "Hi" },
+      { id: "b", text: null },
+    ]);
+    expect(store.cues).toHaveLength(1);
+    expect(store.cues[0]).toMatchObject({ id: "a", text: "Hi" });
+    expect(store.canUndo).toBe(true);
+    store.undo();
+    expect(store.cues.map((cue) => cue.text)).toEqual(["Hello", "World"]);
+    expect(store.selectedId).toBe("b");
+    expect(store.canUndo).toBe(false);
+  });
+
+  it("retimes and offsets in one undo entry", () => {
+    const store = useEditorStore();
+    store.cues = [
+      { id: "a", sourceIndex: 0, startMs: 1000, endMs: 2000, text: "a", comment: false },
+    ];
+    store.retimeAndOffset(25, 23.976, 500);
+    expect(store.cues[0]).toMatchObject({ startMs: 1543, endMs: 2585 });
+    expect(store.canUndo).toBe(true);
+    store.undo();
+    expect(store.cues[0]).toMatchObject({ startMs: 1000, endMs: 2000 });
+    expect(store.canUndo).toBe(false);
+    store.retimeAndOffset(null, null, 0);
+    expect(store.canUndo).toBe(false);
+  });
+
+  it("merges a cue with the next one as one undo entry", () => {
+    const store = useEditorStore();
+    store.cues = [
+      { id: "a", sourceIndex: 0, startMs: 1000, endMs: 2000, text: "A", comment: false },
+      { id: "b", sourceIndex: 1, startMs: 3000, endMs: 4500, text: "B", comment: false },
+    ];
+    store.mergeWithNext("a");
+    expect(store.cues).toHaveLength(1);
+    expect(store.cues[0]).toMatchObject({
+      id: "a",
+      startMs: 1000,
+      endMs: 4500,
+      text: "A\\NB",
+    });
+    expect(store.canUndo).toBe(true);
+    store.undo();
+    expect(store.cues).toHaveLength(2);
+    expect(store.cues[0]).toMatchObject({ id: "a", endMs: 2000, text: "A" });
+    expect(store.cues[1]).toMatchObject({ id: "b", startMs: 3000, endMs: 4500, text: "B" });
+    expect(store.canUndo).toBe(false);
+    store.mergeWithNext("b");
+    expect(store.canUndo).toBe(false);
+  });
+
+  it("does not add history when editCue changes nothing", () => {
+    const store = useEditorStore();
+    store.cues = [
+      { id: "a", sourceIndex: 0, startMs: 1000, endMs: 2000, text: "Hello", comment: false },
+    ];
+    store.editCue("a", { text: "Hello" });
+    store.editCue("a", { startMs: 1000, endMs: 2000 });
+    expect(store.canUndo).toBe(false);
+    store.editCue("a", { text: "Changed" });
+    expect(store.canUndo).toBe(true);
   });
 });

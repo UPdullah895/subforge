@@ -65,6 +65,8 @@ export interface EditorWaveform {
 interface Snapshot {
   cues: EditorCue[];
   selectedId: string | null;
+  markers: EditorMarker[];
+  chapters: EditorChapter[];
 }
 
 const EMPTY_MEDIA: EditorMedia = {
@@ -85,6 +87,14 @@ let nextId = 1;
 
 function cloneCues(cues: EditorCue[]): EditorCue[] {
   return cues.map((cue) => ({ ...cue }));
+}
+
+function cloneMarkers(markers: EditorMarker[]): EditorMarker[] {
+  return markers.map((marker) => ({ ...marker }));
+}
+
+function cloneChapters(chapters: EditorChapter[]): EditorChapter[] {
+  return chapters.map((chapter) => ({ ...chapter }));
 }
 
 function cueJson(cues: EditorCue[]): string {
@@ -140,7 +150,12 @@ export const useEditorStore = defineStore("editor", () => {
   }
 
   function snapshot(): Snapshot {
-    return { cues: cloneCues(cues.value), selectedId: selectedId.value };
+    return {
+      cues: cloneCues(cues.value),
+      selectedId: selectedId.value,
+      markers: cloneMarkers(markers.value),
+      chapters: cloneChapters(chapters.value),
+    };
   }
 
   function pushHistory(): void {
@@ -152,6 +167,8 @@ export const useEditorStore = defineStore("editor", () => {
   function restore(state: Snapshot): void {
     cues.value = cloneCues(state.cues);
     selectedId.value = state.selectedId;
+    markers.value = cloneMarkers(state.markers);
+    chapters.value = cloneChapters(state.chapters);
   }
 
   async function openVideo(path: string): Promise<void> {
@@ -293,6 +310,7 @@ export const useEditorStore = defineStore("editor", () => {
   function addChapter(timeMs = currentMs.value, endMs = timeMs + 5000): void {
     const start = Math.max(0, Math.round(timeMs));
     const end = Math.max(start, Math.round(endMs));
+    pushHistory();
     chapters.value.push({
       id: `chapter-${nextId++}`,
       timeMs: start,
@@ -308,13 +326,23 @@ export const useEditorStore = defineStore("editor", () => {
   ): void {
     const chapter = chapters.value.find((entry) => entry.id === id);
     if (!chapter) return;
-    if (patch.timeMs !== undefined) chapter.timeMs = Math.max(0, Math.round(patch.timeMs));
-    if (patch.endMs !== undefined) chapter.endMs = Math.max(chapter.timeMs, Math.round(patch.endMs));
-    if (patch.title !== undefined) chapter.title = patch.title;
+    const timeMs =
+      patch.timeMs !== undefined ? Math.max(0, Math.round(patch.timeMs)) : chapter.timeMs;
+    const endMs =
+      patch.endMs !== undefined
+        ? Math.max(timeMs, Math.round(patch.endMs))
+        : chapter.endMs;
+    const title = patch.title !== undefined ? patch.title : chapter.title;
+    if (timeMs === chapter.timeMs && endMs === chapter.endMs && title === chapter.title) return;
+    pushHistory();
+    chapter.timeMs = timeMs;
+    chapter.endMs = endMs;
+    chapter.title = title;
     chapters.value.sort((a, b) => a.timeMs - b.timeMs);
   }
 
   function replaceChapters(next: Array<Omit<EditorChapter, "id">>): void {
+    pushHistory();
     chapters.value = next
       .map((chapter) => ({
         ...chapter,
@@ -326,6 +354,8 @@ export const useEditorStore = defineStore("editor", () => {
   }
 
   function removeChapter(id: string): void {
+    if (!chapters.value.some((chapter) => chapter.id === id)) return;
+    pushHistory();
     chapters.value = chapters.value.filter((chapter) => chapter.id !== id);
   }
 
@@ -335,6 +365,7 @@ export const useEditorStore = defineStore("editor", () => {
       timeMs: Math.max(0, Math.round(timeMs)),
       label: label ?? `Marker ${markers.value.length + 1}`,
     };
+    pushHistory();
     markers.value.push(marker);
     markers.value.sort((a, b) => a.timeMs - b.timeMs);
     return marker;
@@ -346,16 +377,40 @@ export const useEditorStore = defineStore("editor", () => {
   ): void {
     const marker = markers.value.find((entry) => entry.id === id);
     if (!marker) return;
-    if (patch.timeMs !== undefined) marker.timeMs = Math.max(0, Math.round(patch.timeMs));
-    if (patch.label !== undefined) marker.label = patch.label;
+    const timeMs =
+      patch.timeMs !== undefined ? Math.max(0, Math.round(patch.timeMs)) : marker.timeMs;
+    const label = patch.label !== undefined ? patch.label : marker.label;
+    if (timeMs === marker.timeMs && label === marker.label) return;
+    pushHistory();
+    marker.timeMs = timeMs;
+    marker.label = label;
     markers.value.sort((a, b) => a.timeMs - b.timeMs);
   }
 
   function removeMarker(id: string): void {
+    if (!markers.value.some((marker) => marker.id === id)) return;
+    pushHistory();
     markers.value = markers.value.filter((marker) => marker.id !== id);
   }
 
+  function removeMarkerNear(timeMs: number, toleranceMs = 500): boolean {
+    let closest: EditorMarker | null = null;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const marker of markers.value) {
+      const distance = Math.abs(marker.timeMs - timeMs);
+      if (distance <= toleranceMs && distance < bestDistance) {
+        closest = marker;
+        bestDistance = distance;
+      }
+    }
+    if (!closest) return false;
+    removeMarker(closest.id);
+    return true;
+  }
+
   function clearMarkers(): void {
+    if (!markers.value.length) return;
+    pushHistory();
     markers.value = [];
   }
 
@@ -363,6 +418,7 @@ export const useEditorStore = defineStore("editor", () => {
     const marker = markers.value.find((entry) => entry.id === id);
     if (!marker) return;
     const start = Math.max(0, Math.round(marker.timeMs));
+    pushHistory();
     chapters.value.push({
       id: `chapter-${nextId++}`,
       timeMs: start,
@@ -375,7 +431,9 @@ export const useEditorStore = defineStore("editor", () => {
 
   function renameChapter(id: string, title: string): void {
     const chapter = chapters.value.find((entry) => entry.id === id);
-    if (chapter) chapter.title = title;
+    if (!chapter || chapter.title === title) return;
+    pushHistory();
+    chapter.title = title;
   }
 
   function retime(fromFps: number, toFps: number): void {
@@ -411,11 +469,20 @@ export const useEditorStore = defineStore("editor", () => {
   ): void {
     const cue = cues.value.find((entry) => entry.id === id);
     if (!cue) return;
+    const startMs =
+      patch.startMs !== undefined ? Math.max(0, Math.round(patch.startMs)) : cue.startMs;
+    let endMs =
+      patch.endMs !== undefined ? Math.max(0, Math.round(patch.endMs)) : cue.endMs;
+    if (endMs < startMs) endMs = startMs;
+    const text = patch.text !== undefined ? patch.text : cue.text;
+    if (startMs === cue.startMs && endMs === cue.endMs && text === cue.text) {
+      selectedId.value = id;
+      return;
+    }
     pushHistory();
-    if (patch.startMs !== undefined) cue.startMs = Math.max(0, Math.round(patch.startMs));
-    if (patch.endMs !== undefined) cue.endMs = Math.max(0, Math.round(patch.endMs));
-    if (cue.endMs < cue.startMs) cue.endMs = cue.startMs;
-    if (patch.text !== undefined) cue.text = patch.text;
+    cue.startMs = startMs;
+    cue.endMs = endMs;
+    cue.text = text;
     selectedId.value = id;
   }
 
@@ -520,10 +587,155 @@ export const useEditorStore = defineStore("editor", () => {
     }
   }
 
+  function deleteCues(ids: string[]): void {
+    const wanted = new Set(ids);
+    const firstIndex = cues.value.findIndex((cue) => wanted.has(cue.id));
+    if (firstIndex < 0) return;
+    pushHistory();
+    const remaining = cues.value.filter((cue) => !wanted.has(cue.id));
+    cues.value = remaining;
+    if (selectedId.value && wanted.has(selectedId.value)) {
+      selectedId.value =
+        remaining[Math.min(firstIndex, remaining.length - 1)]?.id ?? null;
+    }
+  }
+
+  function shiftCues(ids: string[], ms: number): void {
+    const delta = Math.round(ms);
+    if (!Number.isFinite(delta) || delta === 0) return;
+    const wanted = new Set(ids);
+    const targets = cues.value.filter((cue) => wanted.has(cue.id));
+    if (!targets.length) return;
+    const changes = targets.some((cue) => {
+      const startMs = Math.max(0, cue.startMs + delta);
+      const endMs = Math.max(startMs, cue.endMs + delta);
+      return startMs !== cue.startMs || endMs !== cue.endMs;
+    });
+    if (!changes) return;
+    pushHistory();
+    for (const cue of targets) {
+      cue.startMs = Math.max(0, cue.startMs + delta);
+      cue.endMs = Math.max(cue.startMs, cue.endMs + delta);
+    }
+  }
+
+  function setCuesEdgeFromPlayhead(ids: string[], edge: "start" | "end"): void {
+    const targetMs = Math.round(currentMs.value);
+    const wanted = new Set(ids);
+    const targets = cues.value.filter((cue) => wanted.has(cue.id));
+    if (!targets.length) return;
+    const changes = targets.some((cue) => {
+      if (edge === "start") return cue.startMs !== Math.min(targetMs, cue.endMs);
+      return cue.endMs !== Math.max(targetMs, cue.startMs);
+    });
+    if (!changes) return;
+    pushHistory();
+    for (const cue of targets) {
+      if (edge === "start") {
+        cue.startMs = Math.min(targetMs, cue.endMs);
+      } else {
+        cue.endMs = Math.max(targetMs, cue.startMs);
+      }
+    }
+  }
+
+  function applyCleanEdits(edits: Array<{ id: string; text: string | null }>): void {
+    const byId = new Map<string, string | null>();
+    for (const edit of edits) {
+      if (!cues.value.some((cue) => cue.id === edit.id)) continue;
+      byId.set(edit.id, edit.text);
+    }
+    const targets = cues.value.filter((cue) => byId.has(cue.id));
+    if (!targets.length) return;
+    const changes = targets.some((cue) => {
+      const next = byId.get(cue.id);
+      return next === null || next !== cue.text;
+    });
+    if (!changes) return;
+    const firstRemovedIndex = cues.value.findIndex((cue) => byId.get(cue.id) === null);
+    pushHistory();
+    const removedIds = new Set<string>();
+    for (const cue of cues.value) {
+      if (!byId.has(cue.id)) continue;
+      const next = byId.get(cue.id);
+      if (next === null || next === undefined) {
+        removedIds.add(cue.id);
+      } else {
+        cue.text = next;
+      }
+    }
+    if (!removedIds.size) return;
+    const remaining = cues.value.filter((cue) => !removedIds.has(cue.id));
+    cues.value = remaining;
+    if (selectedId.value && removedIds.has(selectedId.value)) {
+      selectedId.value =
+        remaining[Math.min(Math.max(firstRemovedIndex, 0), remaining.length - 1)]?.id ??
+        null;
+    }
+  }
+
+  function retimeAndOffset(
+    fromFps: number | null,
+    toFps: number | null,
+    ms: number
+  ): void {
+    const hasRetime =
+      fromFps !== null &&
+      toFps !== null &&
+      Number.isFinite(fromFps) &&
+      Number.isFinite(toFps) &&
+      fromFps > 0 &&
+      toFps > 0;
+    const scale = hasRetime ? (fromFps as number) / (toFps as number) : 1;
+    const shift = Number.isFinite(ms) ? ms : 0;
+    if (!hasRetime && shift === 0) return;
+    const planned = cues.value.map((cue) => {
+      let startMs = cue.startMs;
+      let endMs = cue.endMs;
+      if (hasRetime) {
+        startMs = Math.max(0, Math.round(startMs * scale));
+        endMs = Math.max(startMs, Math.round(endMs * scale));
+      }
+      if (shift !== 0) {
+        startMs = Math.max(0, startMs + shift);
+        endMs = Math.max(startMs, endMs + shift);
+      }
+      return { startMs, endMs };
+    });
+    const changes = planned.some(
+      (value, index) =>
+        value.startMs !== cues.value[index].startMs ||
+        value.endMs !== cues.value[index].endMs
+    );
+    if (!changes) return;
+    pushHistory();
+    cues.value.forEach((cue, index) => {
+      cue.startMs = planned[index].startMs;
+      cue.endMs = planned[index].endMs;
+    });
+  }
+
+  function mergeWithNext(id: string): void {
+    const cue = cues.value.find((entry) => entry.id === id);
+    if (!cue) return;
+    const sorted = [...cues.value].sort(
+      (a, b) => a.startMs - b.startMs || a.endMs - b.endMs
+    );
+    const position = sorted.findIndex((entry) => entry.id === id);
+    const next = position >= 0 ? sorted[position + 1] : undefined;
+    if (!next) return;
+    pushHistory();
+    cue.endMs = next.endMs;
+    cue.text = `${cue.text}\\N${next.text}`;
+    cues.value = cues.value.filter((entry) => entry.id !== next.id);
+    if (selectedId.value === next.id) selectedId.value = cue.id;
+  }
+
   function undo(): void {
     const state = undoStack.value.pop();
     if (!state) return;
     redoStack.value.push(snapshot());
+    if (redoStack.value.length > 100) redoStack.value.shift();
     restore(state);
   }
 
@@ -531,6 +743,7 @@ export const useEditorStore = defineStore("editor", () => {
     const state = redoStack.value.pop();
     if (!state) return;
     undoStack.value.push(snapshot());
+    if (undoStack.value.length > 100) undoStack.value.shift();
     restore(state);
   }
 
@@ -593,6 +806,12 @@ export const useEditorStore = defineStore("editor", () => {
     offset,
     retime,
     setCueFromPlayhead,
+    deleteCues,
+    shiftCues,
+    setCuesEdgeFromPlayhead,
+    applyCleanEdits,
+    retimeAndOffset,
+    mergeWithNext,
     addChapter,
     updateChapter,
     replaceChapters,
@@ -601,6 +820,7 @@ export const useEditorStore = defineStore("editor", () => {
     addMarker,
     updateMarker,
     removeMarker,
+    removeMarkerNear,
     clearMarkers,
     convertMarkerToChapter,
     undo,

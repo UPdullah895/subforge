@@ -906,7 +906,29 @@
     "convertToChapter": "تحويل إلى فصل",
     "zoomToSelection": "تكبير على التحديد",
     "minimap": "نظرة عامة",
-    "timelineToolsHint": "V تحديد · C شفرة · Ctrl+K تقسيم · Shift+Del حذف مع إغلاق الفجوة · N التقاط · M علامة · J K L تقديم وتأخير"
+    "timelineToolsHint": "V تحديد · C شفرة · Ctrl+K تقسيم · Shift+Del حذف مع إغلاق الفجوة · N التقاط · M علامة · J K L تقديم وتأخير",
+    "seekLead": "التقديم عند النقر المزدوج",
+    "seekLeadDesc": "كم يسبق المشغّل بداية الترجمة عند النقر المزدوج عليها.",
+    "seekLead250": "0.25 ثانية",
+    "seekLead500": "0.5 ثانية",
+    "seekLead1000": "ثانية واحدة",
+    "removeMarker": "إزالة العلامة",
+    "mergeWithNext": "دمج مع التالي",
+    "prevMarker": "العلامة السابقة",
+    "nextMarker": "العلامة التالية"
+  },
+  "video": {
+    "playPause": "تشغيل / إيقاف",
+    "shuttleBack": "تقديم عكسي",
+    "shuttleStop": "إيقاف التقديم",
+    "shuttleForward": "تقديم سريع",
+    "seekBack": "رجوع 10 ثوانٍ",
+    "seekForward": "تقدّم 10 ثوانٍ",
+    "seekBackFar": "رجوع 30 ثانية",
+    "seekForwardFar": "تقدّم 30 ثانية",
+    "volumeUp": "رفع مستوى الصوت",
+    "volumeDown": "خفض مستوى الصوت",
+    "toggleOverlay": "إظهار/إخفاء الترجمة فوق الفيديو"
   },
   "languages": {
     "arabic": "العربية",

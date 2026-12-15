@@ -87,6 +87,12 @@ onBeforeUnmount(() => {
   if (autoSavedTimer) clearTimeout(autoSavedTimer);
 });
 
+async function setEditorSeekLead(event: Event): Promise<void> {
+  if (!appStore.config) return;
+  appStore.config.editor_seek_lead_ms = Number((event.target as HTMLSelectElement).value);
+  await appStore.saveConfig();
+}
+
 type ProviderId = "tmdb" | "tvmaze" | "deepl" | "openai" | "opencode" | "gemini" | "google" | "ollama";
 
 const providers: { id: ProviderId; label: string; hasKey: boolean }[] = [
@@ -651,6 +657,21 @@ onMounted(async () => {
             >
               <option value="en">English</option>
               <option value="ar">العربية</option>
+            </select>
+          </div>
+          <div class="border-t border-border pt-4 flex items-center justify-between">
+            <div>
+              <p class="text-sm font-medium text-text-primary">{{ t("editor.seekLead") }}</p>
+              <p class="text-xs text-text-muted">{{ t("editor.seekLeadDesc") }}</p>
+            </div>
+            <select
+              :value="appStore.config.editor_seek_lead_ms ?? 500"
+              class="px-3 py-1.5 rounded-md bg-bg-tertiary text-text-secondary text-xs font-medium border border-border focus:outline-none focus:border-accent"
+              @change="setEditorSeekLead"
+            >
+              <option :value="250">{{ t("editor.seekLead250") }}</option>
+              <option :value="500">{{ t("editor.seekLead500") }}</option>
+              <option :value="1000">{{ t("editor.seekLead1000") }}</option>
             </select>
           </div>
         </div>

@@ -178,5 +178,88 @@ describe("Timeline", () => {
     expect(w.findAll(".minimap-tick.cue-tick").length).toBeLessThanOrEqual(240);
     w.unmount();
   });
+
+  it("keeps a drag stable across several pointer moves", async () => {
+    const w = mountTimeline({ currentMs: 0 });
+    fire(w.get(".subtitle-clip").element, "pointerdown", { clientX: 100 });
+    await nextTick();
+    fire(window, "pointermove", { clientX: 150 });
+    fire(window, "pointermove", { clientX: 220 });
+    fire(window, "pointermove", { clientX: 295 });
+    await nextTick();
+    fire(window, "pointerup");
+    await nextTick();
+
+    const w2 = mountTimeline({ currentMs: 0 });
+    fire(w2.get(".subtitle-clip").element, "pointerdown", { clientX: 100 });
+    fire(window, "pointermove", { clientX: 295 });
+    await nextTick();
+    fire(window, "pointerup");
+    await nextTick();
+
+    expect(w.emitted("update-cue")).toHaveLength(1);
+    expect(w.emitted("update-cue")).toEqual(w2.emitted("update-cue"));
+    expect(w.emitted("update-cue")).toEqual([[{ id: "cue-a", startMs: 2950, endMs: 3950 }]]);
+  });
+
+  it("clamps resized clips to a 50 ms minimum length", async () => {
+    const w = mountTimeline({ snapping: false });
+    fire(w.get(".clip-edge.start").element, "pointerdown", { clientX: 0 });
+    fire(window, "pointermove", { clientX: 2000 });
+    await nextTick();
+    fire(window, "pointerup");
+    await nextTick();
+    expect(w.emitted("update-cue")).toEqual([
+      [{ id: "cue-a", startMs: 1950, endMs: 2000 }],
+    ]);
+
+    const w2 = mountTimeline({ snapping: false });
+    fire(w2.get(".clip-edge.end").element, "pointerdown", { clientX: 200 });
+    fire(window, "pointermove", { clientX: -2000 });
+    await nextTick();
+    fire(window, "pointerup");
+    await nextTick();
+    expect(w2.emitted("update-cue")).toEqual([
+      [{ id: "cue-a", startMs: 1000, endMs: 1050 }],
+    ]);
+  });
+
+  it("bypasses snapping while resizing when Alt is held", async () => {
+    const w = mountTimeline();
+    fire(w.get(".clip-edge.end").element, "pointerdown", { clientX: 200 });
+    fire(window, "pointermove", { clientX: 795 });
+    await nextTick();
+    fire(window, "pointerup");
+    await nextTick();
+    expect(w.emitted("update-cue")).toEqual([
+      [{ id: "cue-a", startMs: 1000, endMs: 8000 }],
+    ]);
+
+    const w2 = mountTimeline();
+    fire(w2.get(".clip-edge.end").element, "pointerdown", { clientX: 200 });
+    fire(window, "pointermove", { clientX: 795, altKey: true });
+    await nextTick();
+    fire(window, "pointerup");
+    await nextTick();
+    expect(w2.emitted("update-cue")).toEqual([
+      [{ id: "cue-a", startMs: 1000, endMs: 7950 }],
+    ]);
+  });
+
+  it("emits remove-marker on a marker context menu", async () => {
+    const w = mountTimeline();
+    await w.get(".marker-flag").trigger("contextmenu");
+    expect(w.emitted("remove-marker")).toEqual([["mk-1"]]);
+  });
+
+  it("uses the configured seek lead-in and never seeks below zero", async () => {
+    const w = mountTimeline();
+    await w.get(".subtitle-clip").trigger("dblclick");
+    expect(w.emitted("seek")).toEqual([[500]]);
+
+    const w2 = mountTimeline({ seekLeadMs: 1000 });
+    await w2.get(".subtitle-clip").trigger("dblclick");
+    expect(w2.emitted("seek")).toEqual([[0]]);
+  });
 });
 

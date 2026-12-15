@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
+import { SHORTCUTS, resolveBindings } from "../../utils/shortcuts";
 import {
   Check,
   ChevronDown,
@@ -76,108 +77,174 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const bindings = resolveBindings({});
+const shortcutById = new Map(SHORTCUTS.map((entry) => [entry.id, entry]));
+
+function tooltip(id: string): string {
+  const definition = shortcutById.get(id);
+  if (!definition) return "";
+  const label = t(definition.labelKey);
+  const binding = bindings.get(id) ?? definition.defaultBinding;
+  return binding ? `${label} (${binding})` : label;
+}
 </script>
 
 <template>
   <!-- Compact toolbar -->
   <div class="relative z-40 flex flex-wrap items-center gap-1.5 border-b border-border bg-bg-secondary px-3 py-2">
-    <button class="editor-tool" :title="t('editor.openVideo')" @click="emit('open-video')">
+    <button
+      class="editor-tool"
+      data-testid="tool-editor.openVideo"
+      :title="t('editor.openVideo')"
+      :aria-label="t('editor.openVideo')"
+      @click="emit('open-video')"
+    >
       <Video class="h-4 w-4" />
-      <span class="hidden sm:inline">{{ t("editor.openVideo") }}</span>
-    </button>
-    <button class="editor-tool" :title="t('editor.openSubtitle')" @click="emit('open-subtitle')">
-      <FileText class="h-4 w-4" />
-      <span class="hidden sm:inline">{{ t("editor.openSubtitle") }}</span>
     </button>
     <button
       class="editor-tool"
-      :title="t('editor.saveSubtitlesHint')"
+      data-testid="tool-editor.openSubtitle"
+      :title="t('editor.openSubtitle')"
+      :aria-label="t('editor.openSubtitle')"
+      @click="emit('open-subtitle')"
+    >
+      <FileText class="h-4 w-4" />
+    </button>
+    <button
+      class="editor-tool"
+      data-testid="tool-editor.save"
+      :title="tooltip('editor.save')"
+      :aria-label="tooltip('editor.save')"
       :disabled="!props.canSave"
       @click="emit('save')"
     >
       <Save class="h-4 w-4" />
-      <span class="hidden sm:inline">{{ t("editor.saveSubtitles") }}</span>
-    </button>
-    <span class="mx-1 h-5 w-px bg-border" />
-    <button class="editor-tool" :disabled="!props.canUndo" :title="t('editor.undo')" @click="emit('undo')">
-      <Undo2 class="h-4 w-4" />
-    </button>
-    <button class="editor-tool" :disabled="!props.canRedo" :title="t('editor.redo')" @click="emit('redo')">
-      <Redo2 class="h-4 w-4" />
-    </button>
-    <span class="mx-1 h-5 w-px bg-border" />
-    <button class="editor-tool" :disabled="!props.canAddCue" @click="emit('add-cue')">
-      <Plus class="h-4 w-4" />
-      <span class="hidden sm:inline">{{ t("editor.addCue") }}</span>
-    </button>
-    <button class="editor-tool" :disabled="!props.hasSelection" @click="emit('delete-selected')">
-      <Trash2 class="h-4 w-4" />
-    </button>
-    <button class="editor-tool" :disabled="!props.hasSelection" @click="emit('set-from-playhead', 'start')">
-      <Scissors class="h-3.5 w-3.5" />
-      <span class="hidden md:inline">{{ t("editor.startAtPlayhead") }}</span>
-    </button>
-    <button class="editor-tool" :disabled="!props.hasSelection" @click="emit('set-from-playhead', 'end')">
-      <Scissors class="h-3.5 w-3.5 rotate-180" />
-      <span class="hidden md:inline">{{ t("editor.endAtPlayhead") }}</span>
     </button>
     <span class="mx-1 h-5 w-px bg-border" />
     <button
       class="editor-tool"
+      data-testid="tool-editor.undo"
+      :disabled="!props.canUndo"
+      :title="tooltip('editor.undo')"
+      :aria-label="tooltip('editor.undo')"
+      @click="emit('undo')"
+    >
+      <Undo2 class="h-4 w-4" />
+    </button>
+    <button
+      class="editor-tool"
+      data-testid="tool-editor.redo"
+      :disabled="!props.canRedo"
+      :title="tooltip('editor.redo')"
+      :aria-label="tooltip('editor.redo')"
+      @click="emit('redo')"
+    >
+      <Redo2 class="h-4 w-4" />
+    </button>
+    <span class="mx-1 h-5 w-px bg-border" />
+    <button
+      class="editor-tool"
+      data-testid="tool-editor.addCue"
+      :disabled="!props.canAddCue"
+      :title="t('editor.addCue')"
+      :aria-label="t('editor.addCue')"
+      @click="emit('add-cue')"
+    >
+      <Plus class="h-4 w-4" />
+    </button>
+    <button
+      class="editor-tool"
+      data-testid="tool-editor.delete"
+      :disabled="!props.hasSelection"
+      :title="tooltip('editor.delete')"
+      :aria-label="tooltip('editor.delete')"
+      @click="emit('delete-selected')"
+    >
+      <Trash2 class="h-4 w-4" />
+    </button>
+    <button
+      class="editor-tool"
+      data-testid="tool-editor.setStartAtPlayhead"
+      :disabled="!props.hasSelection"
+      :title="t('editor.startAtPlayhead')"
+      :aria-label="t('editor.startAtPlayhead')"
+      @click="emit('set-from-playhead', 'start')"
+    >
+      <Scissors class="h-3.5 w-3.5" />
+    </button>
+    <button
+      class="editor-tool"
+      data-testid="tool-editor.setEndAtPlayhead"
+      :disabled="!props.hasSelection"
+      :title="t('editor.endAtPlayhead')"
+      :aria-label="t('editor.endAtPlayhead')"
+      @click="emit('set-from-playhead', 'end')"
+    >
+      <Scissors class="h-3.5 w-3.5 rotate-180" />
+    </button>
+    <span class="mx-1 h-5 w-px bg-border" />
+    <button
+      class="editor-tool"
+      data-testid="tool-timeline.select"
       :class="props.tool === 'select' ? 'bg-bg-hover text-text-primary' : ''"
-      :title="t('editor.toolSelect')"
+      :title="tooltip('timeline.select')"
+      :aria-label="tooltip('timeline.select')"
       :aria-pressed="props.tool === 'select'"
       @click="emit('update:tool', 'select')"
     >
       <MousePointer2 class="h-4 w-4" />
-      <span class="hidden lg:inline">{{ t("editor.toolSelect") }}</span>
     </button>
     <button
       class="editor-tool"
+      data-testid="tool-timeline.razor"
       :class="props.tool === 'razor' ? 'bg-bg-hover text-text-primary' : ''"
-      :title="t('editor.toolRazor')"
+      :title="tooltip('timeline.razor')"
+      :aria-label="tooltip('timeline.razor')"
       :aria-pressed="props.tool === 'razor'"
       @click="emit('update:tool', 'razor')"
     >
       <Slice class="h-4 w-4" />
-      <span class="hidden lg:inline">{{ t("editor.toolRazor") }}</span>
     </button>
     <button
       class="editor-tool"
+      data-testid="tool-timeline.snapping"
       :class="props.snapping ? 'bg-bg-hover text-text-primary' : ''"
-      :title="props.snapping ? t('editor.snappingOn') : t('editor.snappingOff')"
+      :title="tooltip('timeline.snapping')"
+      :aria-label="tooltip('timeline.snapping')"
       :aria-pressed="props.snapping"
       @click="emit('toggle-snapping')"
     >
       <Magnet class="h-4 w-4" />
-      <span class="hidden xl:inline">{{ t("editor.snapping") }}</span>
     </button>
     <button
       class="editor-tool"
+      data-testid="tool-timeline.splitAtPlayhead"
       :disabled="!props.canSplit"
-      :title="t('editor.splitAtPlayhead')"
+      :title="tooltip('timeline.splitAtPlayhead')"
+      :aria-label="tooltip('timeline.splitAtPlayhead')"
       @click="emit('split-at-playhead')"
     >
       <SplitSquareHorizontal class="h-4 w-4" />
-      <span class="hidden lg:inline">{{ t("editor.splitAtPlayhead") }}</span>
     </button>
     <button
       class="editor-tool"
+      data-testid="tool-editor.rippleDelete"
       :disabled="!props.canRippleDelete"
-      :title="t('editor.rippleDelete')"
+      :title="tooltip('editor.rippleDelete')"
+      :aria-label="tooltip('editor.rippleDelete')"
       @click="emit('ripple-delete')"
     >
       <Trash2 class="h-4 w-4" />
-      <span class="hidden lg:inline">{{ t("editor.rippleDelete") }}</span>
     </button>
     <button
       class="editor-tool"
+      data-testid="tool-timeline.addMarker"
       :disabled="!props.canAddCue"
-      :title="t('editor.addMarker')"
+      :title="tooltip('timeline.addMarker')"
+      :aria-label="tooltip('timeline.addMarker')"
       @click="emit('add-marker')"
     >
       <Flag class="h-4 w-4" />
-      <span class="hidden lg:inline">{{ t("editor.addMarker") }}</span>
     </button>
 
     <div class="ms-auto flex items-center gap-1.5">
@@ -281,9 +348,15 @@ const { t } = useI18n();
         </div>
       </div>
 
-      <button class="editor-tool" :disabled="!props.canMerge" :title="t('editor.mergeVideoHint')" @click="emit('mux')">
+      <button
+        class="editor-tool"
+        data-testid="tool-editor.mergeVideo"
+        :disabled="!props.canMerge"
+        :title="t('editor.mergeVideo')"
+        :aria-label="t('editor.mergeVideo')"
+        @click="emit('mux')"
+      >
         <Package class="h-4 w-4" />
-        <span class="hidden lg:inline">{{ t("editor.mergeVideo") }}</span>
       </button>
     </div>
   </div>

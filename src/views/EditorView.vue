@@ -29,6 +29,7 @@ import { useEditorStore, type EditorCue, type EditorStream } from "../stores/edi
 import { useToastStore } from "../stores/toastStore";
 import { useAppStore } from "../stores/appStore";
 import { openPath } from "../utils/openExternal";
+import { SHORTCUTS, bindingFromEvent, resolveBindings } from "../utils/shortcuts";
 import WaveformTimeline from "../components/editor/WaveformTimeline.vue";
 import Timeline from "../components/editor/Timeline.vue";
 import SubtitleTable from "../components/editor/SubtitleTable.vue";
@@ -484,28 +485,27 @@ function openRowMenu(event: MouseEvent, cue: EditorCue): void {
 function deleteSelected(): void {
   const ids = selectedCueIds();
   if (!ids.length && editor.selectedId) ids.push(editor.selectedId);
-  for (const id of ids) editor.deleteCue(id);
+  editor.deleteCues(ids);
   selectedRows.value = new Set();
   selectionAnchor.value = null;
   rowMenu.value = null;
 }
 
 function shiftSelected(ms: number): void {
-  for (const id of selectedCueIds()) {
-    const cue = editor.cues.find((entry) => entry.id === id);
-    if (cue) {
-      editor.editCue(id, {
-        startMs: Math.max(0, cue.startMs + ms),
-        endMs: Math.max(0, cue.endMs + ms),
-      });
-    }
-  }
+  const ids = selectedCueIds();
+  if (ids.length) editor.shiftCues(ids, ms);
   rowMenu.value = null;
 }
 
 function setSelectedEdge(edge: "start" | "end"): void {
-  for (const id of selectedCueIds()) editor.setCueFromPlayhead(id, edge);
+  const ids = selectedCueIds();
+  if (ids.length) editor.setCuesEdgeFromPlayhead(ids, edge);
   rowMenu.value = null;
+}
+
+function deleteAction(): void {
+  if (!selectedRows.value.size && editor.removeMarkerNear(editor.currentMs, 500)) return;
+  deleteSelected();
 }
 
 function selectAllRows(): void {
@@ -820,13 +820,14 @@ function applyClean(): void {
   const selected = cleanHits.value
     .filter((hit) => hit.selected)
     .sort((a, b) => b.index - a.index);
+  const edits: Array<{ id: string; text: string | null }> = [];
   for (const hit of selected) {
     const cue = editor.cues[hit.index];
     if (!cue) continue;
     const replacement = hit.replacement.trim();
-    if (replacement) editor.editCue(cue.id, { text: replacement });
-    else editor.deleteCue(cue.id);
+    edits.push({ id: cue.id, text: replacement || null });
   }
+  if (edits.length) editor.applyCleanEdits(edits);
   if (selected.length) toast.success(t("editor.cleanApplied"), String(selected.length));
   cleanHits.value = [];
   modal.value = null;
@@ -897,8 +898,7 @@ function syncFps(): { from: number; to: number } | null {
 function applySync(): void {
   const fps = syncFps();
   const shift = syncShift();
-  if (fps) editor.retime(fps.from, fps.to);
-  if (shift) editor.offset(shift);
+  editor.retimeAndOffset(fps?.from ?? null, fps?.to ?? null, shift ?? 0);
   toast.success(t("editor.syncApplied"));
   modal.value = null;
   syncResult.value = null;
@@ -1015,6 +1015,62 @@ function zoomToSelection(): void {
   );
 }
 
+const actionByBinding = computed(() => {
+  const bindings = resolveBindings({});
+  const map = new Map<string, string>();
+  for (const definition of SHORTCUTS) {
+    const binding = bindings.get(definition.id);
+    if (binding && !map.has(binding)) map.set(binding, definition.id);
+  }
+  return map;
+});
+
+const ACTIONS: Record<string, () => void> = {
+  "editor.save": () => {
+    void saveCurrent();
+  },
+  "editor.undo": () => editor.undo(),
+  "editor.redo": () => editor.redo(),
+  "editor.redoAlt": () => editor.redo(),
+  "editor.delete": deleteAction,
+  "editor.rippleDelete": rippleSelected,
+  "timeline.select": () => {
+    timelineTool.value = "select";
+  },
+  "timeline.razor": () => {
+    timelineTool.value = "razor";
+  },
+  "timeline.snapping": () => {
+    snapping.value = !snapping.value;
+  },
+  "timeline.splitAtPlayhead": splitAtPlayhead,
+  "timeline.addMarker": addMarkerAtPlayhead,
+  "timeline.prevMarker": () => jumpMarker(-1),
+  "timeline.nextMarker": () => jumpMarker(1),
+  "timeline.zoomFit": fitZoom,
+  "video.playPause": togglePlay,
+  "video.shuttleBack": shuttleBackward,
+  "video.shuttleStop": pauseShuttle,
+  "video.shuttleForward": shuttleForward,
+  "video.seekBack": () => {
+    if (video.value) seek(Math.max(0, editor.currentMs - 10000));
+  },
+  "video.seekForward": () => {
+    if (video.value) seek(Math.min(editor.durationMs, editor.currentMs + 10000));
+  },
+  "video.seekBackFar": () => {
+    if (video.value) seek(Math.max(0, editor.currentMs - 30000));
+  },
+  "video.seekForwardFar": () => {
+    if (video.value) seek(Math.min(editor.durationMs, editor.currentMs + 30000));
+  },
+  "video.volumeUp": () => applyVolumeStep(0.05),
+  "video.volumeDown": () => applyVolumeStep(-0.05),
+  "video.toggleOverlay": () => {
+    showOverlay.value = !showOverlay.value;
+  },
+};
+
 function onKeydown(event: KeyboardEvent): void {
   const target = event.target as HTMLElement | null;
   const typing =
@@ -1036,74 +1092,11 @@ function onKeydown(event: KeyboardEvent): void {
     return;
   }
   if (typing || modal.value) return;
-  const mod = event.ctrlKey || event.metaKey;
-  const plainKey = !mod && !event.altKey;
-  const lowerKey = event.key.toLowerCase();
-  if (mod && lowerKey === "k") {
-    event.preventDefault();
-    splitAtPlayhead();
-  } else if (mod && event.key === "0") {
-    event.preventDefault();
-    fitZoom();
-  } else if (event.altKey && event.key === "ArrowLeft") {
-    event.preventDefault();
-    jumpMarker(-1);
-  } else if (event.altKey && event.key === "ArrowRight") {
-    event.preventDefault();
-    jumpMarker(1);
-  } else if (plainKey && lowerKey === "v") {
-    event.preventDefault();
-    timelineTool.value = "select";
-  } else if (plainKey && lowerKey === "c") {
-    event.preventDefault();
-    timelineTool.value = "razor";
-  } else if (plainKey && lowerKey === "n") {
-    event.preventDefault();
-    snapping.value = !snapping.value;
-  } else if (plainKey && lowerKey === "m") {
-    event.preventDefault();
-    addMarkerAtPlayhead();
-  } else if (plainKey && lowerKey === "k") {
-    event.preventDefault();
-    pauseShuttle();
-  } else if (plainKey && lowerKey === "l") {
-    event.preventDefault();
-    shuttleForward();
-  } else if (plainKey && lowerKey === "j") {
-    event.preventDefault();
-    shuttleBackward();
-  } else if (event.code === "Space") {
-    event.preventDefault();
-    togglePlay();
-  } else if (event.key.toLowerCase() === "t" && !event.ctrlKey && !event.metaKey) {
-    event.preventDefault();
-    showOverlay.value = !showOverlay.value;
-  } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
-    event.preventDefault();
-    if (event.shiftKey) editor.redo();
-    else editor.undo();
-  } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
-    event.preventDefault();
-    editor.redo();
-  } else if (event.key === "Delete" && event.shiftKey) {
-    event.preventDefault();
-    rippleSelected();
-  } else if (event.key === "Delete" || event.key === "Backspace") {
-    event.preventDefault();
-    deleteSelected();
-  } else if (event.key === "ArrowLeft" && video.value) {
-    event.preventDefault();
-    seek(Math.max(0, editor.currentMs - (event.shiftKey ? 30000 : 10000)));
-  } else if (event.key === "ArrowRight" && video.value) {
-    event.preventDefault();
-    seek(Math.min(editor.durationMs, editor.currentMs + (event.shiftKey ? 30000 : 10000)));
-  } else if (event.key === "ArrowUp") {
-    event.preventDefault();
-    applyVolumeStep(0.05);
-  } else if (event.key === "ArrowDown") {
-    event.preventDefault();
-    applyVolumeStep(-0.05);
-  }
+  const binding = bindingFromEvent(event);
+  const action = binding ? actionByBinding.value.get(binding) : undefined;
+  if (!action) return;
+  event.preventDefault();
+  ACTIONS[action]?.();
 }
 
 function loadUiState(): void {
@@ -1516,11 +1509,13 @@ watch(
                 :video-title="videoLabel"
                 :tool="timelineTool"
                 :snapping="snapping"
+                :seek-lead-ms="appStore.config?.editor_seek_lead_ms ?? 500"
                 @seek="seek"
                 @select="editor.select"
                 @update-cue="editor.editCue($event.id, { startMs: $event.startMs, endMs: $event.endMs })"
                 @split-cue="editor.splitCue($event.id, $event.atMs)"
                 @add-marker="editor.addMarker($event)"
+                @remove-marker="editor.removeMarker"
                 @update:zoom="onTimelineZoom"
                 @zoom-to-selection="zoomToSelection"
                 @viewport-change="onTimelineViewport"
@@ -1590,6 +1585,7 @@ watch(
                 :selected-id="editor.selectedId"
                 :zoom="editor.zoom"
                 :video-title="videoLabel"
+                :seek-lead-ms="appStore.config?.editor_seek_lead_ms ?? 500"
                 @seek="seek"
                 @select="editor.select"
                 @update-cue="editor.editCue($event.id, { startMs: $event.startMs, endMs: $event.endMs })"
