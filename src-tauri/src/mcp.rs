@@ -128,6 +128,9 @@ pub struct McpStatus {
     pub endpoint: Option<String>,
     pub port: u16,
     pub error: Option<String>,
+    /// The app's own bundled tools directory, so a client that launches the
+    /// server itself can point it at the same ffmpeg/mkvtoolnix the app uses.
+    pub bundled_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -268,6 +271,8 @@ impl McpState {
             endpoint,
             port,
             error,
+            bundled_dir: crate::tools::bundled_dir()
+                .map(|dir| dir.to_string_lossy().to_string()),
         }
     }
 
@@ -317,6 +322,12 @@ impl McpState {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .kill_on_drop(true);
+        // The server resolves ffmpeg/mkvtoolnix from SUBFORGE_BUNDLED_DIR, then
+        // `<its own exe dir>/bin`, then PATH. Without this it would not see the
+        // tools the app ships with.
+        if let Some(dir) = crate::tools::bundled_dir() {
+            command.env("SUBFORGE_BUNDLED_DIR", dir);
+        }
         command.hide_window();
         let mut child = command.spawn().map_err(|e| {
             let message = format!("could not start the MCP server: {e}");

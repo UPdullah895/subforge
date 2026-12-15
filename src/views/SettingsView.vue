@@ -296,6 +296,7 @@ interface McpStatus {
   endpoint: string | null;
   port: number;
   error: string | null;
+  bundled_dir?: string | null;
 }
 
 interface McpTool {
@@ -324,16 +325,9 @@ const mcpBinary = computed(
   () => mcpStatus.value?.binary || appStore.config?.mcp_binary_path?.trim() || "subforge-mcp"
 );
 
-function dirname(path: string): string {
-  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return index > 0 ? path.slice(0, index) : "";
-}
-
-const mcpBundledDir = computed(() => {
-  const source = mcpStatus.value?.source;
-  if (source !== "bundled" && source !== "beside_exe") return "";
-  return dirname(mcpBinary.value);
-});
+// The app's own bundled tools directory, reported by the backend. A client
+// that launches the server itself needs it to find the same ffmpeg/mkvtoolnix.
+const mcpBundledDir = computed(() => mcpStatus.value?.bundled_dir ?? "");
 
 const mcpClientConfig = computed(() => {
   if (mcpTransport.value === "stdio") {
