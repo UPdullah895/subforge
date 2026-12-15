@@ -27,6 +27,8 @@ import {
   XCircle,
   Loader2,
   HelpCircle,
+  Server,
+  Copy,
 } from "lucide-vue-next";
 import { open as openDialog } from "../utils/dialog";
 
@@ -201,7 +203,7 @@ const targetLanguageOptions = computed(() => languageOptions.value.filter((l) =>
 
 const saved = ref(false);
 
-type SettingsSection = "general" | "translation" | "providers" | "sources" | "tools" | "updates";
+type SettingsSection = "general" | "translation" | "providers" | "sources" | "tools" | "mcp" | "updates";
 
 const sectionItems: { id: SettingsSection; labelKey: string }[] = [
   { id: "general", labelKey: "settings.sections.general" },
@@ -209,6 +211,7 @@ const sectionItems: { id: SettingsSection; labelKey: string }[] = [
   { id: "providers", labelKey: "settings.sections.providers" },
   { id: "sources", labelKey: "settings.sections.sources" },
   { id: "tools", labelKey: "settings.sections.tools" },
+  { id: "mcp", labelKey: "settings.sections.mcp" },
   { id: "updates", labelKey: "settings.sections.updates" },
 ];
 const section = ref<SettingsSection>("general");
@@ -283,6 +286,215 @@ function resetDefaults() {
   // badges until Save reloads them instead of showing stale sources.
   appStore.toolStatus = [];
 }
+
+interface McpStatus {
+  state: "stopped" | "running" | "error" | "not_found";
+  source: string;
+  binary: string | null;
+  version: string | null;
+  transport: string;
+  endpoint: string | null;
+  port: number;
+  error: string | null;
+}
+
+interface McpTool {
+  name: string;
+  description: string;
+}
+
+const mcpStatus = ref<McpStatus | null>(null);
+const mcpTools = ref<McpTool[]>([]);
+const mcpToolsError = ref(false);
+const mcpBusy = ref(false);
+const mcpActionError = ref<string | null>(null);
+const mcpCopied = ref(false);
+const mcpConfigBlock = ref<HTMLElement | null>(null);
+let mcpCopiedTimer: ReturnType<typeof setTimeout> | undefined;
+let mcpLoaded = false;
+
+const mcpTransport = computed(() => appStore.config?.mcp_transport ?? "http");
+const isHttp = computed(() => mcpTransport.value !== "stdio");
+const mcpPort = computed(() => {
+  const raw = Number(appStore.config?.mcp_port ?? 8091);
+  return Number.isFinite(raw) && raw >= 1 && raw <= 65535 ? Math.trunc(raw) : 8091;
+});
+const mcpEndpoint = computed(() => `http://127.0.0.1:${mcpPort.value}/mcp`);
+const mcpBinary = computed(
+  () => mcpStatus.value?.binary || appStore.config?.mcp_binary_path?.trim() || "subforge-mcp"
+);
+
+function dirname(path: string): string {
+  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return index > 0 ? path.slice(0, index) : "";
+}
+
+const mcpBundledDir = computed(() => {
+  const source = mcpStatus.value?.source;
+  if (source !== "bundled" && source !== "beside_exe") return "";
+  return dirname(mcpBinary.value);
+});
+
+const mcpClientConfig = computed(() => {
+  if (mcpTransport.value === "stdio") {
+    return JSON.stringify(
+      {
+        mcpServers: {
+          subforge: {
+            command: mcpBinary.value,
+            env: { SUBFORGE_BUNDLED_DIR: mcpBundledDir.value },
+          },
+        },
+      },
+      null,
+      2
+    );
+  }
+  return JSON.stringify(
+    {
+      mcpServers: {
+        subforge: { type: "http", url: mcpEndpoint.value },
+      },
+    },
+    null,
+    2
+  );
+});
+
+const mcpStdioCommand = computed(() => {
+  const env = mcpBundledDir.value ? `SUBFORGE_BUNDLED_DIR="${mcpBundledDir.value}" ` : "";
+  return `${env}"${mcpBinary.value}"`;
+});
+
+const mcpStateLabel = computed(() => {
+  switch (mcpStatus.value?.state) {
+    case "running":
+      return t("settings.mcp.running");
+    case "not_found":
+      return t("settings.mcp.notFound");
+    case "error":
+      return t("settings.mcp.error");
+    default:
+      return t("settings.mcp.stopped");
+  }
+});
+
+async function loadMcpStatus() {
+  try {
+    mcpStatus.value = await apiInvoke<McpStatus>("mcp_status");
+  } catch (e) {
+    mcpStatus.value = null;
+    mcpActionError.value = e instanceof Error ? e.message : String(e);
+  }
+}
+
+async function loadMcpTools() {
+  mcpToolsError.value = false;
+  try {
+    mcpTools.value = await apiInvoke<McpTool[]>("mcp_tools");
+  } catch {
+    mcpTools.value = [];
+    mcpToolsError.value = true;
+  }
+}
+
+async function ensureMcpLoaded() {
+  if (mcpLoaded) return;
+  mcpLoaded = true;
+  await Promise.all([loadMcpStatus(), loadMcpTools()]);
+}
+
+async function saveMcpConfig() {
+  await appStore.saveConfig();
+  mcpActionError.value = null;
+  await loadMcpStatus();
+}
+
+async function onMcpConfigChange() {
+  await saveMcpConfig();
+}
+
+async function onMcpPortChange() {
+  if (!appStore.config) return;
+  const raw = Number(appStore.config.mcp_port);
+  const port = Number.isFinite(raw) ? Math.min(65535, Math.max(1, Math.trunc(raw))) : 8091;
+  appStore.config.mcp_port = port;
+  await saveMcpConfig();
+}
+
+function onMcpBinaryInput(event: Event) {
+  if (!appStore.config) return;
+  const value = (event.target as HTMLInputElement).value;
+  appStore.config.mcp_binary_path = value.trim() ? value : undefined;
+}
+
+async function locateMcpBinary() {
+  const selected = await openDialog({
+    multiple: false,
+    directory: false,
+    title: t("settings.mcp.binary"),
+  });
+  if (selected && typeof selected === "string" && appStore.config) {
+    appStore.config.mcp_binary_path = selected;
+    await saveMcpConfig();
+  }
+}
+
+async function startMcp() {
+  if (mcpBusy.value) return;
+  mcpBusy.value = true;
+  mcpActionError.value = null;
+  try {
+    await appStore.saveConfig();
+    mcpStatus.value = await apiInvoke<McpStatus>("mcp_start");
+  } catch (e) {
+    mcpActionError.value = e instanceof Error ? e.message : String(e);
+    await loadMcpStatus();
+  } finally {
+    mcpBusy.value = false;
+  }
+}
+
+async function stopMcp() {
+  if (mcpBusy.value) return;
+  mcpBusy.value = true;
+  mcpActionError.value = null;
+  try {
+    mcpStatus.value = await apiInvoke<McpStatus>("mcp_stop");
+  } catch (e) {
+    mcpActionError.value = e instanceof Error ? e.message : String(e);
+    await loadMcpStatus();
+  } finally {
+    mcpBusy.value = false;
+  }
+}
+
+async function copyMcpConfig() {
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
+    await navigator.clipboard.writeText(mcpClientConfig.value);
+    mcpCopied.value = true;
+    if (mcpCopiedTimer) clearTimeout(mcpCopiedTimer);
+    mcpCopiedTimer = setTimeout(() => (mcpCopied.value = false), 1500);
+  } catch {
+    const block = mcpConfigBlock.value;
+    const selection = window.getSelection?.();
+    if (block && selection && typeof document.createRange === "function") {
+      const range = document.createRange();
+      range.selectNodeContents(block);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+  }
+}
+
+watch(section, (next) => {
+  if (next === "mcp") void ensureMcpLoaded();
+});
+
+onBeforeUnmount(() => {
+  if (mcpCopiedTimer) clearTimeout(mcpCopiedTimer);
+});
 
 function setupContentFor(id: ProviderId) {
   if (id === "tmdb" || id === "tvmaze") {
@@ -835,6 +1047,188 @@ onMounted(async () => {
             @update:model-value="setToolPath(id, $event)"
             @change="onToolPathChange"
           />
+        </div>
+      </section>
+        </section>
+
+        <section v-show="section === 'mcp'" class="space-y-8">
+      <!-- MCP server -->
+      <section class="space-y-3">
+        <div class="flex items-center gap-2">
+          <Server class="w-4 h-4 text-accent" />
+          <h2 class="text-sm font-semibold text-text-primary uppercase tracking-wide">{{ t("settings.mcp.title") }}</h2>
+        </div>
+        <p class="text-xs text-text-muted -mt-1">{{ t("settings.mcp.desc") }}</p>
+
+        <div class="p-4 rounded-lg bg-bg-secondary border border-border space-y-3" data-testid="mcp-server-card">
+          <label class="flex items-center gap-2 text-sm text-text-secondary cursor-pointer">
+            <input
+              v-model="appStore.config.mcp_enabled"
+              type="checkbox"
+              class="accent-accent"
+              data-testid="mcp-enabled"
+              @change="onMcpConfigChange"
+            />
+            {{ t("settings.mcp.enable") }}
+          </label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("settings.mcp.transport") }}</label>
+              <select
+                v-model="appStore.config.mcp_transport"
+                class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+                data-testid="mcp-transport"
+                @change="onMcpConfigChange"
+              >
+                <option value="http">{{ t("settings.mcp.transportHttp") }}</option>
+                <option value="stdio">{{ t("settings.mcp.transportStdio") }}</option>
+              </select>
+            </div>
+            <div v-if="isHttp">
+              <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("settings.mcp.port") }}</label>
+              <input
+                v-model.number="appStore.config.mcp_port"
+                type="number"
+                min="1"
+                max="65535"
+                class="w-full px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+                data-testid="mcp-port"
+                @change="onMcpPortChange"
+              />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("settings.mcp.binary") }}</label>
+            <div class="flex items-center gap-2">
+              <input
+                :value="appStore.config.mcp_binary_path ?? ''"
+                type="text"
+                class="flex-1 min-w-0 px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+                data-testid="mcp-binary"
+                @input="onMcpBinaryInput"
+                @change="onMcpConfigChange"
+              />
+              <button
+                type="button"
+                class="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg bg-bg-tertiary text-text-secondary text-xs font-medium hover:bg-bg-hover transition-colors shrink-0"
+                data-testid="mcp-locate"
+                @click="locateMcpBinary"
+              >
+                <FolderOpen class="w-3.5 h-3.5" />
+                {{ t("settings.mcp.locate") }}
+              </button>
+            </div>
+            <p v-if="mcpStatus" class="mt-1.5 text-xs text-text-muted" data-testid="mcp-source">
+              {{ mcpStatus.source }}
+              <span v-if="mcpStatus.binary" class="ms-2 font-mono break-all">{{ mcpStatus.binary }}</span>
+            </p>
+          </div>
+          <div v-if="isHttp" class="flex items-center gap-2">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-white text-xs font-medium hover:bg-accent-hover transition-colors disabled:opacity-50"
+              :disabled="mcpBusy || mcpStatus?.state === 'running'"
+              data-testid="mcp-start"
+              @click="startMcp"
+            >
+              {{ t("settings.mcp.start") }}
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-bg-tertiary text-text-secondary text-xs font-medium hover:bg-bg-hover transition-colors disabled:opacity-50"
+              :disabled="mcpBusy || mcpStatus?.state !== 'running'"
+              data-testid="mcp-stop"
+              @click="stopMcp"
+            >
+              {{ t("settings.mcp.stop") }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Status -->
+        <div class="p-4 rounded-lg bg-bg-secondary border border-border space-y-3" data-testid="mcp-status-card">
+          <h3 class="text-sm font-medium text-text-primary">{{ t("settings.mcp.status") }}</h3>
+          <dl class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <dt class="text-text-muted mb-1">{{ t("settings.mcp.status") }}</dt>
+              <dd
+                data-testid="mcp-state"
+                :class="
+                  mcpStatus?.state === 'running'
+                    ? 'text-success'
+                    : mcpStatus?.state === 'error'
+                      ? 'text-error'
+                      : mcpStatus?.state === 'not_found'
+                        ? 'text-warning'
+                        : 'text-text-secondary'
+                "
+              >
+                {{ mcpStateLabel }}
+                <span
+                  v-if="mcpStatus?.version"
+                  class="ms-2 font-mono text-text-muted"
+                  data-testid="mcp-version"
+                >{{ mcpStatus.version }}</span>
+              </dd>
+            </div>
+            <div v-if="isHttp">
+              <dt class="text-text-muted mb-1">{{ t("settings.mcp.endpoint") }}</dt>
+              <dd class="font-mono break-all" data-testid="mcp-endpoint">{{ mcpEndpoint }}</dd>
+            </div>
+          </dl>
+          <div v-if="mcpActionError || mcpStatus?.error">
+            <p class="text-xs text-text-muted mb-1">{{ t("settings.mcp.error") }}</p>
+            <p class="text-xs text-error break-words" data-testid="mcp-error">
+              {{ mcpActionError || mcpStatus?.error }}
+            </p>
+          </div>
+          <div v-if="!isHttp" class="space-y-2 rounded-md bg-bg-primary border border-border p-3">
+            <p class="text-xs text-text-muted">{{ t("settings.mcp.stdioHint") }}</p>
+            <pre class="text-xs text-text-secondary overflow-auto" data-testid="mcp-stdio-command">{{ mcpStdioCommand }}</pre>
+          </div>
+        </div>
+
+        <!-- Tools -->
+        <div class="p-4 rounded-lg bg-bg-secondary border border-border space-y-3" data-testid="mcp-tools-card">
+          <h3 class="text-sm font-medium text-text-primary">{{ t("settings.mcp.tools") }}</h3>
+          <p v-if="mcpToolsError" class="text-xs text-error" data-testid="mcp-tools-error">
+            {{ t("settings.mcp.toolsError") }}
+          </p>
+          <ul v-else class="space-y-2" data-testid="mcp-tools">
+            <li v-for="tool in mcpTools" :key="tool.name">
+              <p class="text-xs font-mono text-text-primary">{{ tool.name }}</p>
+              <p class="text-xs text-text-muted">{{ tool.description }}</p>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Client configuration -->
+        <div class="p-4 rounded-lg bg-bg-secondary border border-border space-y-3" data-testid="mcp-config-card">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-medium text-text-primary">{{ t("settings.mcp.clientConfig") }}</h3>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-bg-tertiary text-text-secondary text-xs font-medium hover:bg-bg-hover transition-colors"
+              data-testid="mcp-copy"
+              @click="copyMcpConfig"
+            >
+              <Copy class="w-3.5 h-3.5" />
+              {{ mcpCopied ? t("settings.mcp.copied") : t("settings.mcp.copy") }}
+            </button>
+          </div>
+          <pre
+            ref="mcpConfigBlock"
+            class="p-3 rounded-md bg-bg-primary border border-border text-xs text-text-secondary overflow-auto"
+            data-testid="mcp-client-config"
+          >{{ mcpClientConfig }}</pre>
+        </div>
+
+        <div
+          v-if="isHttp"
+          class="p-4 rounded-lg bg-warning/10 border border-warning/30 text-xs text-warning"
+          data-testid="mcp-security-note"
+        >
+          {{ t("settings.mcp.securityNote") }}
         </div>
       </section>
         </section>

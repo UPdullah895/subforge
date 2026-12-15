@@ -34,6 +34,10 @@ export interface AppConfig {
   libretranslate_base_url?: string;
   search_online_before_translate?: boolean;
   fix_rtl_punctuation?: boolean;
+  mcp_enabled?: boolean;
+  mcp_transport?: string;
+  mcp_port?: number;
+  mcp_binary_path?: string;
 }
 
 export interface ToolInfo {
