@@ -162,5 +162,21 @@ describe("Timeline", () => {
     filterSpy.mockRestore();
     w.unmount();
   });
+
+  it("caps the minimap marks for a long episode", async () => {
+    const cues = Array.from({ length: 3000 }, (_, index) => {
+      const startMs = Math.round((index / 3000) * 7_200_000);
+      return { id: `cue-${index}`, startMs, endMs: startMs + 1200, text: `Cue ${index}` };
+    });
+    const w = mountTimeline({
+      cues,
+      durationMs: 7_200_000,
+      currentMs: 0,
+      zoom: 45,
+    });
+    await nextTick();
+    expect(w.findAll(".minimap-tick.cue-tick").length).toBeLessThanOrEqual(240);
+    w.unmount();
+  });
 });
 

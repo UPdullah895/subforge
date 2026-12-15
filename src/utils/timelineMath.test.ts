@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveSnap, splitText, visibleRange } from "./timelineMath";
+import { prefixMaxEnd, resolveSnap, splitText, visibleRange } from "./timelineMath";
 
 const cues = [
   { startMs: 0, endMs: 500 },
@@ -24,6 +24,18 @@ describe("timelineMath", () => {
       { startMs: 3000, endMs: 4000 },
     ];
     expect(visibleRange(spans, 1000, 3500)).toEqual([0, 1]);
+  });
+
+  it("finds a long cue that reaches the viewport past a shorter cue in between", () => {
+    const spans = [
+      { startMs: 0, endMs: 60_000 },
+      { startMs: 5_000, endMs: 6_000 },
+      { startMs: 31_000, endMs: 32_000 },
+    ];
+    const prefix = prefixMaxEnd(spans);
+    expect(visibleRange(spans, 30_000, 35_000, prefix)).toEqual([0, 2]);
+    // Without the running maximum the long cue is skipped.
+    expect(visibleRange(spans, 30_000, 35_000)).toEqual([2, 2]);
   });
 
   it("snaps to the nearest candidate within the threshold", () => {

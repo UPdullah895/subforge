@@ -4,34 +4,67 @@ export interface TimelineSpan {
 }
 
 /**
+ * Running maximum of `endMs` over `sorted`. It is non-decreasing, so it can be
+ * binary-searched: index `i` is the first cue that can possibly reach a point
+ * when `prefix[i] >= thatPoint`.
+ */
+export function prefixMaxEnd(sorted: ReadonlyArray<TimelineSpan>): number[] {
+  const prefix: number[] = new Array(sorted.length);
+  let max = -Infinity;
+  for (let index = 0; index < sorted.length; index += 1) {
+    if (sorted[index].endMs > max) max = sorted[index].endMs;
+    prefix[index] = max;
+  }
+  return prefix;
+}
+
+/**
  * Find the inclusive index range of cues that overlap [viewStartMs, viewEndMs].
  * `sorted` must be sorted by startMs ascending. Uses binary search so a large
  * document only touches the cues near the viewport.
+ *
+ * Pass `prefix` (from `prefixMaxEnd`) to make the left edge exact when cues
+ * overlap: without it a long cue that reaches the viewport past a shorter cue
+ * in between would be missed.
  */
 export function visibleRange(
   sorted: ReadonlyArray<TimelineSpan>,
   viewStartMs: number,
-  viewEndMs: number
+  viewEndMs: number,
+  prefix?: ReadonlyArray<number>
 ): [number, number] {
   const count = sorted.length;
   if (!count) return [0, -1];
 
-  // First cue whose start is at or after the viewport start.
-  let low = 0;
-  let high = count;
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    if (sorted[mid].startMs < viewStartMs) low = mid + 1;
-    else high = mid;
+  let first: number;
+  if (prefix && prefix.length === count) {
+    // First index whose running maximum end reaches the viewport start.
+    let low = 0;
+    let high = count;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (prefix[mid] < viewStartMs) low = mid + 1;
+      else high = mid;
+    }
+    first = low;
+  } else {
+    // First cue whose start is at or after the viewport start.
+    let low = 0;
+    let high = count;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (sorted[mid].startMs < viewStartMs) low = mid + 1;
+      else high = mid;
+    }
+
+    // Walk back over cues that begin before the viewport but still reach it.
+    first = Math.min(low, count - 1);
+    while (first > 0 && sorted[first - 1].endMs >= viewStartMs) first -= 1;
   }
 
-  // Walk back over cues that begin before the viewport but still reach it.
-  let first = Math.min(low, count - 1);
-  while (first > 0 && sorted[first - 1].endMs >= viewStartMs) first -= 1;
-
   // Binary search for the last cue that starts at or before the viewport end.
-  low = 0;
-  high = count;
+  let low = 0;
+  let high = count;
   while (low < high) {
     const mid = (low + high) >>> 1;
     if (sorted[mid].startMs <= viewEndMs) low = mid + 1;

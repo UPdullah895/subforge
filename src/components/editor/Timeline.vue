@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { resolveSnap, visibleRange } from "../../utils/timelineMath";
+import { prefixMaxEnd, resolveSnap, visibleRange } from "../../utils/timelineMath";
 
 interface Cue {
   id: string;
@@ -81,11 +81,51 @@ const endMs = computed(() => viewStart.value + visibleMs.value);
 const sortedCues = computed(() =>
   [...props.cues].sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs)
 );
+const cuePrefix = computed(() => prefixMaxEnd(sortedCues.value));
 
 const visibleCues = computed(() => {
-  const [first, last] = visibleRange(sortedCues.value, viewStart.value, endMs.value);
+  const [first, last] = visibleRange(
+    sortedCues.value,
+    viewStart.value,
+    endMs.value,
+    cuePrefix.value
+  );
   if (first > last) return [];
   return sortedCues.value.slice(first, last + 1);
+});
+
+/**
+ * Minimap cue marks, capped so a long episode does not put thousands of nodes
+ * in the overview. Up to `MINIMAP_MAX_TICKS`; beyond that the cues are merged
+ * into that many occupied buckets.
+ */
+const MINIMAP_MAX_TICKS = 240;
+const minimapCueTicks = computed(() => {
+  const total = Math.max(1, props.durationMs);
+  const cues = sortedCues.value;
+  if (cues.length <= MINIMAP_MAX_TICKS) {
+    return cues.map((cue) => ({
+      key: cue.id,
+      left: Math.min(100, (cue.startMs / total) * 100),
+      width: Math.max(0.15, ((cue.endMs - cue.startMs) / total) * 100),
+    }));
+  }
+  const occupied = new Array<boolean>(MINIMAP_MAX_TICKS).fill(false);
+  for (const cue of cues) {
+    const from = Math.max(0, Math.min(MINIMAP_MAX_TICKS - 1, Math.floor((cue.startMs / total) * MINIMAP_MAX_TICKS)));
+    const to = Math.max(from, Math.min(MINIMAP_MAX_TICKS - 1, Math.floor((cue.endMs / total) * MINIMAP_MAX_TICKS)));
+    for (let bucket = from; bucket <= to; bucket += 1) occupied[bucket] = true;
+  }
+  const ticks: Array<{ key: string; left: number; width: number }> = [];
+  for (let bucket = 0; bucket < MINIMAP_MAX_TICKS; bucket += 1) {
+    if (!occupied[bucket]) continue;
+    ticks.push({
+      key: `bucket-${bucket}`,
+      left: (bucket / MINIMAP_MAX_TICKS) * 100,
+      width: 100 / MINIMAP_MAX_TICKS,
+    });
+  }
+  return ticks;
 });
 
 const peakScale = computed(() => {
@@ -679,12 +719,12 @@ watch(
           @pointercancel="onMinimapUp"
         >
           <span
-            v-for="cue in sortedCues"
-            :key="cue.id"
+            v-for="tick in minimapCueTicks"
+            :key="tick.key"
             class="minimap-tick cue-tick"
             :style="{
-              left: `${Math.min(100, (cue.startMs / duration) * 100)}%`,
-              width: `${Math.max(0.15, ((cue.endMs - cue.startMs) / duration) * 100)}%`,
+              left: `${tick.left}%`,
+              width: `${tick.width}%`,
             }"
           />
           <span
