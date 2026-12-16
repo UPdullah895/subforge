@@ -974,8 +974,8 @@ pub async fn run_translation_pipeline(
 
         let mut completion_message = format!("Saved to {}", output_path);
         if req.auto_merge && req.delete_original_after_merge {
-            let original = Path::new(&req.video_path);
-            let merged = Path::new(&output_path);
+            let original = std::path::Path::new(&req.video_path);
+            let merged = std::path::Path::new(&output_path);
             if original != merged {
                 match std::fs::remove_file(original) {
                     Ok(()) => completion_message.push_str(" (original video removed)"),
