@@ -83,16 +83,16 @@ function remove(): void {
 </script>
 
 <template>
-  <div class="rounded-lg border border-border bg-bg-secondary p-3">
-    <div class="mb-2 flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2">
+  <div class="min-w-0 rounded-lg border border-border bg-bg-secondary p-3">
+    <div class="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <div class="flex min-w-0 items-center gap-2">
         <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.cueInspector") }}</h2>
         <span v-if="cue" class="rounded bg-accent/15 px-1.5 py-0.5 text-[10px] text-accent">
           {{ t("editor.cueNumber", { n: cueIndex }) }}
         </span>
       </div>
-      <div class="flex items-center gap-1">
-        <button class="editor-secondary" :disabled="!cue" @click="nudge(-100)">−100ms</button>
+      <div class="flex min-w-0 flex-wrap items-center gap-1">
+        <button class="editor-secondary shrink-0" :disabled="!cue" @click="nudge(-100)">−100ms</button>
         <button class="editor-secondary" :disabled="!cue" @click="nudge(100)">+100ms</button>
         <button class="editor-secondary" @click="addCue"><Plus class="h-3.5 w-3.5" /> {{ t("editor.addCue") }}</button>
       </div>
@@ -100,12 +100,16 @@ function remove(): void {
 
     <div v-if="cue" class="space-y-2">
       <div class="flex flex-wrap items-center gap-1.5 text-[10px] text-text-muted">
-        <span>{{ t("editor.start") }}</span>
-        <input class="editor-time !w-[100px]" dir="ltr" :value="timeLabel(cue.startMs)" @change="commitTime('start', $event)" />
-        <span>{{ t("editor.end") }}</span>
-        <input class="editor-time !w-[100px]" dir="ltr" :value="timeLabel(cue.endMs)" @change="commitTime('end', $event)" />
-        <button class="editor-secondary" @click="editor.setCueFromPlayhead(cue.id, 'start')">{{ t("editor.startAtPlayhead") }}</button>
-        <button class="editor-secondary" @click="editor.setCueFromPlayhead(cue.id, 'end')">{{ t("editor.endAtPlayhead") }}</button>
+        <span class="inline-flex min-w-0 items-center gap-1">
+          <span class="shrink-0">{{ t("editor.start") }}</span>
+          <input class="editor-time !w-[92px] max-w-full" dir="ltr" :value="timeLabel(cue.startMs)" @change="commitTime('start', $event)" />
+        </span>
+        <span class="inline-flex min-w-0 items-center gap-1">
+          <span class="shrink-0">{{ t("editor.end") }}</span>
+          <input class="editor-time !w-[92px] max-w-full" dir="ltr" :value="timeLabel(cue.endMs)" @change="commitTime('end', $event)" />
+        </span>
+        <button class="editor-secondary min-w-0 max-w-full truncate" @click="editor.setCueFromPlayhead(cue.id, 'start')">{{ t("editor.startAtPlayhead") }}</button>
+        <button class="editor-secondary min-w-0 max-w-full truncate" @click="editor.setCueFromPlayhead(cue.id, 'end')">{{ t("editor.endAtPlayhead") }}</button>
         <button class="editor-tool ms-auto !h-7 !px-1 text-error" @click="remove"><Trash2 class="h-3.5 w-3.5" /></button>
       </div>
       <textarea
@@ -135,6 +139,12 @@ function remove(): void {
 @reference "../../style.css";
 .editor-secondary {
   @apply inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[10px] text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:opacity-40;
+}
+@media (max-width: 520px) {
+  .editor-secondary {
+    padding-inline: 0.4rem;
+    max-width: 100%;
+  }
 }
 .editor-tool {
   @apply inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:pointer-events-none disabled:opacity-40;

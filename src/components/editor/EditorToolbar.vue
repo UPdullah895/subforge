@@ -7,6 +7,7 @@ import {
   ChevronDown,
   FileText,
   Flag,
+  Info,
   Languages,
   Magnet,
   Mic,
@@ -25,7 +26,7 @@ import {
   Wand2,
 } from "lucide-vue-next";
 
-type PanelKey = "video" | "waveform" | "sync" | "media" | "chapters";
+type PanelKey = "video" | "waveform" | "sync" | "chapters" | "markers";
 
 const props = withDefaults(
   defineProps<{
@@ -78,6 +79,7 @@ const emit = defineEmits<{
   (e: "split-at-playhead"): void;
   (e: "ripple-delete"): void;
   (e: "add-marker"): void;
+  (e: "open-media-info"): void;
 }>();
 
 const { t } = useI18n();
@@ -113,6 +115,15 @@ function tooltip(id: string): string {
       @click="emit('open-subtitle')"
     >
       <FileText class="h-4 w-4" />
+    </button>
+    <button
+      class="editor-tool"
+      data-testid="tool-editor.mediaInfo"
+      :title="t('editor.mediaInfo')"
+      :aria-label="t('editor.mediaInfo')"
+      @click="emit('open-media-info')"
+    >
+      <Info class="h-4 w-4" />
     </button>
     <button
       class="editor-tool"
@@ -329,10 +340,10 @@ function tooltip(id: string): string {
           <label class="editor-menu-check">
             <input
               type="checkbox"
-              :checked="props.panels.media"
-              @change="emit('update:panel', 'media', ($event.target as HTMLInputElement).checked)"
+              :checked="props.panels.markers"
+              @change="emit('update:panel', 'markers', ($event.target as HTMLInputElement).checked)"
             />
-            {{ t("editor.panelMedia") }}
+            {{ t("editor.panelMarkers") }}
           </label>
           <label class="editor-menu-check">
             <input

@@ -1040,7 +1040,15 @@
     "muxCancel": "إلغاء الدمج",
     "muxStart": "بدء الدمج",
     "muxCancelling": "جارٍ الإلغاء…",
-    "muxCancelled": "تم إلغاء الدمج."
+    "muxCancelled": "تم إلغاء الدمج.",
+    "fileSize": "حجم الملف",
+    "bitRate": "البتريت الإجمالي",
+    "allStreams": "كل المسارات",
+    "streamType": "النوع",
+    "streamCodec": "الترميز",
+    "trackName": "اسم المسار",
+    "defaultTrack": "افتراضي",
+    "panelMarkers": "علامات Marker"
   },
   "video": {
     "playPause": "تشغيل / إيقاف",

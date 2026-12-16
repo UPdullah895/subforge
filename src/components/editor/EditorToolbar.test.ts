@@ -13,7 +13,7 @@ function mountToolbar(overrides: Record<string, unknown> = {}) {
       hasSelection: false,
       canMerge: false,
       openMenu: null,
-      panels: { video: true, waveform: true, sync: true, media: true, chapters: true },
+      panels: { video: true, waveform: true, sync: true, chapters: true, markers: true },
       layoutMode: "timeline",
       ...overrides,
     },

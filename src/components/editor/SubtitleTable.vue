@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { Check, Save, Trash2 } from "lucide-vue-next";
 import { useEditorStore, type EditorCue } from "../../stores/editorStore";
@@ -226,6 +226,32 @@ watch(
   }
 );
 
+function autoSizeTextarea(el: HTMLTextAreaElement): void {
+  el.style.height = "auto";
+  const max = 96;
+  el.style.height = `${Math.min(el.scrollHeight, max)}px`;
+  el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
+}
+
+function onTextInput(event: Event): void {
+  autoSizeTextarea(event.target as HTMLTextAreaElement);
+}
+
+async function resizeAllTextareas(): Promise<void> {
+  await nextTick();
+  document
+    .querySelectorAll<HTMLTextAreaElement>(".subtitle-table-text")
+    .forEach(autoSizeTextarea);
+}
+
+watch(
+  () => [editor.cues, page.value],
+  () => {
+    void resizeAllTextareas();
+  },
+  { deep: true }
+);
+
 function onLanguageChange(event: Event): void {
   emit("change-subtitle", (event.target as HTMLSelectElement).value);
 }
@@ -307,13 +333,14 @@ function onLanguageChange(event: Event): void {
             <td class="px-1 py-1 text-text-muted tabular-nums" dir="ltr">
               {{ ((cue.endMs - cue.startMs) / 1000).toFixed(2) }}
             </td>
-            <td class="px-2 py-1" dir="auto">
+            <td class="px-2 py-0.5 align-top" dir="auto">
               <textarea
-                class="editor-text"
-                rows="2"
+                class="editor-text subtitle-table-text"
+                rows="1"
                 :value="displayText(cue)"
                 :dir="isArabic(cue.text) ? 'rtl' : 'auto'"
                 @click.stop
+                @input="onTextInput($event)"
                 @change="commitText(cue, $event)"
               />
             </td>
@@ -379,8 +406,12 @@ function onLanguageChange(event: Event): void {
   font-variant-numeric: tabular-nums;
 }
 .editor-text {
-  @apply w-full resize-y rounded border border-transparent bg-transparent px-1 py-0.5 text-xs text-text-primary outline-none focus:border-accent focus:bg-bg-primary;
+  @apply w-full resize-none rounded border border-transparent bg-transparent px-1 py-0.5 text-xs text-text-primary outline-none focus:border-accent focus:bg-bg-primary;
   unicode-bidi: plaintext;
+  line-height: 1.4;
+  min-height: 22px;
+  max-height: 96px;
+  overflow-y: hidden;
   font-family: "Noto Sans Arabic", "Noto Naskh Arabic", var(--font-sans, sans-serif);
 }
 </style>

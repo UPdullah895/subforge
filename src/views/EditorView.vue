@@ -5,6 +5,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   FileText,
@@ -44,6 +45,7 @@ import SyncDialog from "../components/editor/SyncDialog.vue";
 import TranslateView from "./TranslateView.vue";
 import TranscribeView from "./TranscribeView.vue";
 import MuxDialog from "../components/editor/MuxDialog.vue";
+import MediaInfoDialog from "../components/editor/MediaInfoDialog.vue";
 import type { MuxStartPayload } from "../components/editor/mux";
 
 const { t } = useI18n();
@@ -57,6 +59,10 @@ const previewTried = ref(false);
 const videoError = ref<string | null>(null);
 const offsetMs = ref(0);
 const showOverlay = ref(true);
+const overlayTrackMenuOpen = ref(false);
+const controlsVisible = ref(true);
+let controlsHideTimer: ReturnType<typeof setTimeout> | null = null;
+let appLeaveTimer: ReturnType<typeof setTimeout> | null = null;
 const audioTrack = ref<number | null>(null);
 const selectedSubtitle = ref("none");
 const subtitleLanguage = ref<string | null>(null);
@@ -84,9 +90,10 @@ const panels = reactive({
   video: true,
   waveform: true,
   sync: true,
-  media: true,
   chapters: true,
+  markers: true,
 });
+const mediaInfoOpen = ref(false);
 
 const cleanHits = ref<
   Array<{
@@ -292,7 +299,6 @@ const overlayTextStyle = computed<CSSProperties>(() => {
   return { textAlign, maxWidth: "92%" };
 });
 
-const encodingLabel = computed(() => (editor.encoding || "utf-8").toUpperCase());
 
 function displayText(cue: EditorCue): string {
   return stripSubtitleMarkup(cue.text);
@@ -456,11 +462,76 @@ function applyVolumeStep(delta: number): void {
   applyVolume();
 }
 
+function clearControlsTimers(): void {
+  if (controlsHideTimer) {
+    clearTimeout(controlsHideTimer);
+    controlsHideTimer = null;
+  }
+}
+
+function armControlsHide(): void {
+  clearControlsTimers();
+  if (!theater.value) {
+    controlsVisible.value = true;
+    return;
+  }
+  if (video.value && !video.value.paused) {
+    controlsHideTimer = setTimeout(() => {
+      controlsVisible.value = false;
+    }, 2500);
+  } else {
+    controlsVisible.value = true;
+  }
+}
+
+function wakeControls(): void {
+  controlsVisible.value = true;
+  armControlsHide();
+}
+
+function onVideoPointerMove(): void {
+  if (theater.value) wakeControls();
+}
+
+function onAppMouseLeave(): void {
+  if (!theater.value) return;
+  if (appLeaveTimer) clearTimeout(appLeaveTimer);
+  appLeaveTimer = setTimeout(() => {
+    controlsVisible.value = false;
+  }, 3000);
+}
+
+function onAppMouseMove(): void {
+  if (!theater.value) return;
+  if (appLeaveTimer) {
+    clearTimeout(appLeaveTimer);
+    appLeaveTimer = null;
+  }
+  wakeControls();
+}
+
 function toggleFullscreen(): void {
   // Use an in-app theater shell instead of WebKit's native fullscreen: on
   // WebKitGTK the native transition can leave a black video surface.
   if (!editor.videoPath) return;
   theater.value = !theater.value;
+  overlayTrackMenuOpen.value = false;
+  if (theater.value) wakeControls();
+  else {
+    clearControlsTimers();
+    controlsVisible.value = true;
+  }
+}
+
+async function chooseOverlayTrack(value: string): Promise<void> {
+  overlayTrackMenuOpen.value = false;
+  if (value === "off") {
+    showOverlay.value = false;
+    return;
+  }
+  showOverlay.value = true;
+  if (value === "file") return;
+  await changeSubtitle(value);
 }
 
 function commitTime(cue: EditorCue, edge: "start" | "end", event: Event): void {
@@ -623,11 +694,14 @@ function updateClock(): void {
 function onPlay(): void {
   cancelAnimationFrame(raf);
   raf = requestAnimationFrame(updateClock);
+  armControlsHide();
 }
 
 function onPause(): void {
   cancelAnimationFrame(raf);
   updateClock();
+  clearControlsTimers();
+  controlsVisible.value = true;
 }
 
 function bindVideo(): void {
@@ -1304,6 +1378,8 @@ onMounted(async () => {
   loadUiState();
   window.addEventListener("keydown", onKeydown);
   window.addEventListener("beforeunload", beforeUnload);
+  document.addEventListener("mouseleave", onAppMouseLeave);
+  window.addEventListener("mousemove", onAppMouseMove);
   if (isTauri()) {
   try {
     unlistenMuxProgress = await apiListen<{ job_id: string; progress: number; message?: string }>(
@@ -1389,6 +1465,10 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
   window.removeEventListener("beforeunload", beforeUnload);
+  document.removeEventListener("mouseleave", onAppMouseLeave);
+  window.removeEventListener("mousemove", onAppMouseMove);
+  clearControlsTimers();
+  if (appLeaveTimer) clearTimeout(appLeaveTimer);
   unlistenMuxProgress?.();
   unlistenMuxComplete?.();
   cancelAnimationFrame(raf);
@@ -1462,6 +1542,7 @@ watch(
         @split-at-playhead="splitAtPlayhead"
         @ripple-delete="rippleSelected"
         @add-marker="addMarkerAtPlayhead"
+        @open-media-info="mediaInfoOpen = true"
       />
 
       <div v-if="editor.error" class="flex items-center gap-2 border-b border-error/30 bg-error/10 px-4 py-2 text-xs text-error">
@@ -1516,7 +1597,8 @@ watch(
             <div
               v-if="panels.video"
               class="video-shell"
-              :class="{ 'theater-shell': theater }"
+              :class="{ 'theater-shell': theater, 'controls-hidden': theater && !controlsVisible }"
+              @pointermove="onVideoPointerMove"
 
             >
             <div class="video-frame relative overflow-hidden rounded-lg border border-border bg-black" :style="videoFrameStyle">
@@ -1565,7 +1647,7 @@ watch(
             </div>
 
             <!-- Logical controls live directly below the picture. -->
-            <div class="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-bg-secondary px-2 py-1.5">
+            <div class="video-controls relative mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-bg-secondary px-2 py-1.5">
               <button class="editor-tool !h-7 !px-1.5" :title="video && !video.paused ? t('editor.pause') : t('editor.play')" @click="togglePlay">
                 <Pause v-if="video && !video.paused" class="h-4 w-4" />
                 <Play v-else class="h-4 w-4" />
@@ -1588,15 +1670,40 @@ watch(
                 dir="ltr"
                 @input="onScrub"
               />
-              <button
-                class="editor-tool !h-7 !px-1.5"
-                :class="showOverlay ? 'bg-accent text-white shadow-sm' : 'bg-bg-primary text-text-muted'"
-                :title="t('editor.overlayHint')"
-                :aria-pressed="showOverlay"
-                @click="showOverlay = !showOverlay"
-              >
-                <b>T</b>
-              </button>
+              <div class="relative inline-flex">
+                <button
+                  class="editor-tool !h-7 !rounded-e-none !px-1.5"
+                  :class="showOverlay ? 'bg-accent text-white shadow-sm' : 'bg-bg-primary text-text-muted'"
+                  :title="t('editor.overlayHint')"
+                  :aria-pressed="showOverlay"
+                  @click="showOverlay = !showOverlay"
+                >
+                  <b>T</b>
+                </button>
+                <button
+                  class="editor-tool !h-7 !rounded-s-none !border-s !border-border !px-1"
+                  :class="showOverlay ? 'bg-accent text-white shadow-sm' : 'bg-bg-primary text-text-muted'"
+                  :title="t('editor.overlayHint')"
+                  :aria-label="t('editor.overlayHint')"
+                  :aria-expanded="overlayTrackMenuOpen"
+                  @click.stop="overlayTrackMenuOpen = !overlayTrackMenuOpen"
+                >
+                  <ChevronDown class="h-3.5 w-3.5" />
+                </button>
+                <div v-if="overlayTrackMenuOpen" class="editor-menu bottom-full end-0 mb-1 w-52">
+                  <button class="editor-menu-item" @click="chooseOverlayTrack('off')">
+                    {{ t("editor.noSubtitleTrack") }}
+                  </button>
+                  <button
+                    v-for="choice in subtitleChoices.filter((item) => item.value !== 'none')"
+                    :key="choice.value"
+                    class="editor-menu-item"
+                    @click="chooseOverlayTrack(choice.value)"
+                  >
+                    {{ choice.label }}
+                  </button>
+                </div>
+              </div>
               <button class="editor-tool !h-7 !px-1.5" :title="muted ? t('editor.unmute') : t('editor.mute')" @click="toggleMute">
                 <VolumeX v-if="muted || volume === 0" class="h-4 w-4" />
                 <Volume2 v-else class="h-4 w-4" />
@@ -1623,7 +1730,7 @@ watch(
                 <Maximize class="h-4 w-4" />
               </button>
             </div>
-            <div v-if="!canRenderVideo" class="px-1 text-[11px] text-warning">
+            <div v-if="!canRenderVideo && !theater" class="px-1 text-[11px] text-warning">
               {{ t("editor.videoUnsafeShort") }}
             </div>
             </div>
@@ -1637,7 +1744,6 @@ watch(
               @pointerup="endTableResize"
               @pointercancel="endTableResize"
             />
-            <div class="pointer-events-none -mt-1 text-center text-[9px] text-text-muted">↕ {{ t("editor.videoResizeShort") }}</div>
 
             <!-- Classic subtitle table -->
             <div v-if="layoutMode === 'classic'" class="overflow-hidden rounded-lg border border-border bg-bg-secondary">
@@ -1758,7 +1864,7 @@ watch(
                 :duration-ms="editor.durationMs"
                 :cues="editor.cues"
                 :chapters="panels.chapters ? editor.chapters : []"
-                :markers="editor.markers"
+                :markers="panels.markers ? editor.markers : []"
                 :current-ms="editor.currentMs"
                 :selected-id="editor.selectedId"
                 :zoom="editor.zoom"
@@ -1933,24 +2039,13 @@ watch(
               </div>
             </div>
 
-            <!-- Media facts: informational only. Track selection lives above. -->
-            <div v-if="panels.media && editor.media.path" class="rounded-lg border border-border bg-bg-secondary p-3 text-xs text-text-secondary">
-              <h2 class="mb-2 text-sm font-semibold text-text-primary">{{ t("editor.mediaInfo") }}</h2>
-              <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-                <dt class="text-text-muted">{{ t("editor.format") }}</dt><dd>{{ editor.media.format || "—" }}</dd>
-                <dt class="text-text-muted">{{ t("editor.videoCodec") }}</dt><dd>{{ editor.media.videoCodec || "—" }}</dd>
-                <dt class="text-text-muted">{{ t("editor.audioCodec") }}</dt><dd>{{ editor.media.audioCodec || "—" }}</dd>
-                <dt class="text-text-muted">{{ t("editor.duration") }}</dt><dd dir="ltr">{{ timeLabel(editor.durationMs) }}</dd>
-                <dt class="text-text-muted">{{ t("editor.resolution") }}</dt><dd dir="ltr">{{ editor.media.width && editor.media.height ? `${editor.media.width}×${editor.media.height}` : "—" }}</dd>
-                <dt class="text-text-muted">{{ t("editor.subtitleEncoding") }}</dt><dd>{{ encodingLabel }}</dd>
-                <dt class="text-text-muted">{{ t("editor.embeddedTracks") }}</dt><dd>{{ subtitleStreams.length }}</dd>
-              </dl>
-            </div>
           </aside>
 
         </div>
       </div>
     </template>
+
+    <MediaInfoDialog v-if="mediaInfoOpen" @close="mediaInfoOpen = false" />
 
     <MuxDialog
       v-if="muxDialogOpen"
@@ -2147,8 +2242,28 @@ watch(
   object-fit: contain;
   aspect-ratio: auto;
 }
-.theater-shell > div:last-child {
-  background: #000;
+.theater-shell .video-controls {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 5;
+  margin-top: 0;
+  background: rgba(0, 0, 0, 0.72);
+  border-color: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+.theater-shell.controls-hidden .video-controls {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(6px);
+}
+.theater-shell.controls-hidden {
+  cursor: none;
+}
+.theater-shell .video-frame {
+  height: 100%;
 }
 .theater-shell .subtitle-overlay {
   font-size: clamp(20px, 3vw, 42px);
@@ -2160,19 +2275,17 @@ watch(
   @apply mx-0.5 h-full min-h-[420px] cursor-col-resize rounded-full bg-border/40 transition-colors hover:bg-accent/60;
 }
 .editor-row-resizer {
-  @apply relative flex h-4 cursor-row-resize items-center justify-center rounded-full bg-border/40 transition-colors hover:bg-accent/60;
+  @apply relative flex h-3 cursor-row-resize items-center justify-center bg-transparent text-text-muted transition-colors hover:text-accent;
 }
 .editor-row-resizer::after {
   content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 40px;
-  height: 2px;
-  transform: translate(-50%, -50%);
-  border-radius: 999px;
-  background: currentColor;
-  opacity: 0.55;
+  width: 30px;
+  height: 12px;
+  background-image: radial-gradient(circle, currentColor 1.4px, transparent 1.6px);
+  background-size: 10px 10px;
+  background-position: center;
+  background-repeat: repeat-x;
+  opacity: 0.75;
 }
 @media (max-width: 900px) {
   .editor-workspace {

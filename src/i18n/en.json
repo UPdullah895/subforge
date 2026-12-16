@@ -1040,7 +1040,15 @@
     "muxCancel": "Cancel merge",
     "muxStart": "Start merge",
     "muxCancelling": "Cancelling…",
-    "muxCancelled": "Merge cancelled."
+    "muxCancelled": "Merge cancelled.",
+    "fileSize": "File size",
+    "bitRate": "Overall bitrate",
+    "allStreams": "All streams",
+    "streamType": "Type",
+    "streamCodec": "Codec",
+    "trackName": "Track name",
+    "defaultTrack": "Default",
+    "panelMarkers": "Markers"
   },
   "video": {
     "playPause": "Play / Pause",

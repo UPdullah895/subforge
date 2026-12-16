@@ -125,44 +125,43 @@ select:focus {
   background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2344444f' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
 }
 
-/* Theme-aware checkbox styling */
+/* Theme-aware checkbox styling: the check is clipped and centred so WebKitGTK
+   cannot shift it up/left from the border box. */
 input[type="checkbox"] {
   appearance: none;
   -webkit-appearance: none;
-  width: 1rem;
-  height: 1rem;
+  width: 14px;
+  height: 14px;
+  margin: 0;
   border: 1px solid var(--color-border);
-  border-radius: 0.25rem;
+  border-radius: 3px;
   background-color: var(--color-bg-secondary);
-  accent-color: var(--color-accent);
-  color-scheme: dark;
   cursor: pointer;
   position: relative;
-  flex-shrink: 0;
+  flex: 0 0 14px;
+  vertical-align: middle;
+  color-scheme: dark;
 }
-
 [data-theme="light"] input[type="checkbox"] {
   color-scheme: light;
 }
-
 input[type="checkbox"]:checked {
   background-color: var(--color-accent);
   border-color: var(--color-accent);
 }
-
 input[type="checkbox"]:checked::after {
   content: "";
   position: absolute;
-  left: 0.25rem;
-  top: 0.05rem;
-  width: 0.3rem;
-  height: 0.55rem;
-  border: solid white;
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  background: #fff;
+  transform: translate(-50%, -50%);
+  clip-path: polygon(14% 44%, 0 62%, 39% 100%, 100% 18%, 84% 2%, 39% 68%);
 }
-
 input[type="checkbox"]:focus-visible {
   outline: none;
   border-color: var(--color-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 30%, transparent);
 }
