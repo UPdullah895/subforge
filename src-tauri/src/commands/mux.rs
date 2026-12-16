@@ -52,6 +52,16 @@ pub struct MuxTrackSpec {
     pub name: String,
     pub default: bool,
     pub forced: bool,
+    #[serde(default)]
+    pub hearing_impaired: bool,
+    #[serde(default)]
+    pub visual_impaired: bool,
+    #[serde(default)]
+    pub commentary: bool,
+    #[serde(default)]
+    pub original_language: bool,
+    #[serde(default)]
+    pub text_descriptions: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -113,14 +123,29 @@ fn metadata_args(kind: &str, output_index: usize, language: &str, name: &str) ->
     args
 }
 
-fn disposition_args(kind: &str, output_index: usize, default: bool, forced: bool) -> Vec<String> {
-    let short = if kind == "audio" { "a" } else { "s" };
+fn disposition_args(track: &MuxTrackSpec, output_index: usize) -> Vec<String> {
+    let short = if track.kind == "audio" { "a" } else { "s" };
     let mut flags = Vec::new();
-    if default {
+    if track.default {
         flags.push("default");
     }
-    if forced && kind != "audio" {
+    if track.forced && track.kind != "audio" {
         flags.push("forced");
+    }
+    if track.hearing_impaired && track.kind != "audio" {
+        flags.push("hearing_impaired");
+    }
+    if track.visual_impaired && track.kind != "audio" {
+        flags.push("visual_impaired");
+    }
+    if track.commentary {
+        flags.push("comment");
+    }
+    if track.original_language {
+        flags.push("original");
+    }
+    if track.text_descriptions && track.kind != "audio" {
+        flags.push("descriptions");
     }
     let value = if flags.is_empty() {
         "0".to_string()
@@ -176,7 +201,7 @@ fn build_ffmpeg_args(req: &MuxRequest) -> Vec<String> {
             track.language.as_str()
         };
         track_metadata.extend(metadata_args(&track.kind, output_index, language, &track.name));
-        dispositions.extend(disposition_args(&track.kind, output_index, track.default, track.forced));
+        dispositions.extend(disposition_args(track, output_index));
     }
 
     args.extend([
@@ -570,6 +595,11 @@ mod tests {
             name: String::new(),
             default: false,
             forced: false,
+            hearing_impaired: false,
+            visual_impaired: false,
+            commentary: false,
+            original_language: false,
+            text_descriptions: false,
         }
     }
 

@@ -48,6 +48,11 @@ const tracks = ref<MuxTrackSpec[]>([
     name: stream.title || "",
     default: stream.default,
     forced: false,
+    hearingImpaired: false,
+    visualImpaired: false,
+    commentary: false,
+    originalLanguage: false,
+    textDescriptions: false,
   })),
   ...props.subtitleStreams.map((stream) => ({
     key: `subtitle-${stream.index}`,
@@ -60,6 +65,11 @@ const tracks = ref<MuxTrackSpec[]>([
     name: stream.title || "",
     default: stream.default,
     forced: false,
+    hearingImpaired: false,
+    visualImpaired: false,
+    commentary: false,
+    originalLanguage: false,
+    textDescriptions: false,
   })),
   {
     key: "current-subtitle",
@@ -72,8 +82,22 @@ const tracks = ref<MuxTrackSpec[]>([
     name: "",
     default: false,
     forced: false,
+    hearingImpaired: false,
+    visualImpaired: false,
+    commentary: false,
+    originalLanguage: false,
+    textDescriptions: false,
   },
 ]);
+const selectedKey = ref<string | null>(tracks.value[0]?.key ?? null);
+const selectedTrack = computed(() => tracks.value.find((track) => track.key === selectedKey.value) ?? null);
+const advancedFlags = [
+  { key: "hearingImpaired", labelKey: "editor.muxFlagHearing" },
+  { key: "visualImpaired", labelKey: "editor.muxFlagVisual" },
+  { key: "commentary", labelKey: "editor.muxFlagCommentary" },
+  { key: "originalLanguage", labelKey: "editor.muxFlagOriginal" },
+  { key: "textDescriptions", labelKey: "editor.muxFlagDescriptions" },
+] as const;
 const compressEnabled = ref(false);
 const encoder = ref<"h264" | "h265" | "av1" | "av2">("h264");
 const crf = ref(22);
@@ -275,7 +299,13 @@ function close(): void {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="(track, index) in tracks" :key="track.key" class="border-b border-border/60 last:border-0" :class="{ 'opacity-45': !track.enabled }">
+                <tr
+                  v-for="(track, index) in tracks"
+                  :key="track.key"
+                  class="cursor-pointer border-b border-border/60 last:border-0"
+                  :class="{ 'opacity-45': !track.enabled, 'bg-accent/10': selectedKey === track.key }"
+                  @click="selectedKey = track.key"
+                >
                   <td class="px-1 py-1">
                     <div class="flex items-center gap-0.5">
                       <span class="w-5 font-mono text-text-muted">{{ index + 1 }}</span>
@@ -323,6 +353,23 @@ function close(): void {
                 </tr>
               </tbody>
             </table>
+          </div>
+          <div v-if="selectedTrack" class="mt-2 rounded-md border border-border bg-bg-primary p-2.5">
+            <div class="mb-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+              <span class="font-semibold text-text-primary">{{ t("editor.muxAdvancedFlags") }}</span>
+              <span class="text-text-muted">#{{ selectedTrack.index ?? "current" }} · {{ selectedTrack.codec }} · {{ selectedTrack.kind }}</span>
+            </div>
+            <div class="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-text-secondary">
+              <label v-for="flag in advancedFlags" :key="flag.key" class="inline-flex cursor-pointer items-center gap-1.5">
+                <input
+                  v-model="selectedTrack[flag.key]"
+                  type="checkbox"
+                  :disabled="running || !selectedTrack.enabled || (flag.key === 'textDescriptions' && selectedTrack.kind === 'audio')"
+                  :data-testid="`mux-track-${flag.key}`"
+                />
+                {{ t(flag.labelKey) }}
+              </label>
+            </div>
           </div>
           <datalist id="mux-language-codes">
             <option v-for="code in ['ara', 'eng', 'fre', 'ger', 'spa', 'ita', 'por', 'tur', 'rus', 'jpn', 'kor', 'chi', 'hin', 'urd', 'per']" :key="code" :value="code" />

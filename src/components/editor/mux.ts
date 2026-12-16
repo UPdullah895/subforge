@@ -19,6 +19,11 @@ export interface MuxTrackSpec {
   name: string;
   default: boolean;
   forced: boolean;
+  hearingImpaired: boolean;
+  visualImpaired: boolean;
+  commentary: boolean;
+  originalLanguage: boolean;
+  textDescriptions: boolean;
 }
 
 export interface MuxStartPayload {

@@ -1067,7 +1067,13 @@
     "muxCpuPercent": "CPU limit %",
     "muxCpuPercentHint": "10–100% of processor cores",
     "muxNoGpu": "No supported GPU detected",
-    "muxUseGpu": "Use GPU encoder (NVENC)"
+    "muxUseGpu": "Use GPU encoder (NVENC)",
+    "muxAdvancedFlags": "Advanced flags",
+    "muxFlagHearing": "Hearing impaired",
+    "muxFlagVisual": "Visual impaired",
+    "muxFlagCommentary": "Commentary",
+    "muxFlagOriginal": "Original language",
+    "muxFlagDescriptions": "Text descriptions"
   },
   "video": {
     "playPause": "Play / Pause",

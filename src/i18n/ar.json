@@ -1067,7 +1067,13 @@
     "muxCpuPercent": "حد المعالج %",
     "muxCpuPercentHint": "10–100% من أنوية المعالج",
     "muxNoGpu": "لم يتم اكتشاف كرت مدعوم",
-    "muxUseGpu": "استخدام ترميز الكرت (NVENC)"
+    "muxUseGpu": "استخدام ترميز الكرت (NVENC)",
+    "muxAdvancedFlags": "أعلام متقدمة",
+    "muxFlagHearing": "ضعاف السمع",
+    "muxFlagVisual": "ضعاف البصر",
+    "muxFlagCommentary": "تعليق",
+    "muxFlagOriginal": "اللغة الأصلية",
+    "muxFlagDescriptions": "وصف نصي"
   },
   "video": {
     "playPause": "تشغيل / إيقاف",
