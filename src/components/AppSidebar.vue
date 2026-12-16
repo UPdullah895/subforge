@@ -39,6 +39,7 @@ const activeBatchCount = computed(
 const primaryItems = computed(() => [
   { id: "home" as const, label: t("nav.home"), icon: House, active: true },
   { id: "editor" as const, label: t("nav.editor"), icon: Clapperboard, active: true },
+  { id: "batch" as const, label: t("nav.batch"), icon: FolderSync, active: true },
 ]);
 
 const toolItems = computed(() => [
@@ -46,7 +47,6 @@ const toolItems = computed(() => [
   { id: "audio" as const, label: t("nav.audio"), icon: Music, active: true },
   { id: "transcribe" as const, label: t("nav.speechToText"), icon: Mic, active: true },
   { id: "translate" as const, label: t("nav.translate"), icon: Languages, active: true },
-  { id: "batch" as const, label: t("nav.batch"), icon: FolderSync, active: true },
 ]);
 </script>
 

@@ -121,6 +121,10 @@ function openBatchMergeSubs() {
   openMergeSubs(Array.from(batchStore.selectedFiles));
 }
 
+function openInEditor(path: string): void {
+  appStore.openInEditor(path);
+}
+
 function toggleSelection(path: string) {
   batchStore.toggleSelection(path);
 }
@@ -247,6 +251,7 @@ onMounted(() => {
           @rename="(path) => openRenameModal([path])"
           @auto-translate="(path) => openTranslateModal([path])"
           @merge-subs="(path) => openMergeSubs([path])"
+          @open-editor="openInEditor"
         />
       </template>
 

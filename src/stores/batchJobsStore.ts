@@ -45,6 +45,7 @@ export interface BatchJob {
   message?: string;
   paused: boolean;
   needsTranscription?: boolean;
+  outputPath?: string;
   params: BatchJobParams;
 }
 
@@ -158,9 +159,11 @@ export const useBatchJobsStore = defineStore("batchJobs", () => {
       status: string;
       stage?: string;
       message?: string;
-    }>("job-completed", ({ job_id, status, message }) => {
+      output_path?: string;
+    }>("job-completed", ({ job_id, status, message, output_path }) => {
       const job = jobs.value.find((f) => f.jobId === job_id);
       if (job) {
+        if (output_path) job.outputPath = output_path;
         job.stage = status === "completed" ? "done" : status === "cancelled" ? "cancelled" : "error";
         job.progress = 100;
         if (status === "cancelled") {

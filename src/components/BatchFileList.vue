@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
 import { useI18n } from "vue-i18n";
-import { FileVideo, ChevronDown, ChevronRight, Pencil, Languages, Combine } from "lucide-vue-next";
+import { FileVideo, ChevronDown, ChevronRight, Pencil, Languages, Combine, Clapperboard } from "lucide-vue-next";
 import type { ExternalSub, VideoFileInfo } from "../stores/batchStore";
 
 const { t } = useI18n();
@@ -17,6 +17,7 @@ const emit = defineEmits<{
   (e: "rename", path: string): void;
   (e: "autoTranslate", path: string): void;
   (e: "mergeSubs", path: string): void;
+  (e: "openEditor", path: string): void;
 }>();
 
 const expanded = ref<Set<string>>(new Set());
@@ -108,13 +109,25 @@ function badgeClass(status: ExternalSub["status"]): string {
               </div>
             </td>
             <td class="px-4 py-3">
-              <button
-                class="text-text-muted hover:text-text-primary"
-                @click="toggleExpand(file.path)"
-              >
-                <ChevronDown v-if="expanded.has(file.path)" class="w-4 h-4" />
-                <ChevronRight v-else class="w-4 h-4" />
-              </button>
+              <div class="flex items-center gap-1">
+                <button
+                  class="rounded p-1 text-text-muted transition-colors hover:bg-bg-hover hover:text-accent"
+                  :title="t('batch.openInEditor')"
+                  :aria-label="t('batch.openInEditor')"
+                  data-testid="batch-open-editor"
+                  @click="emit('openEditor', file.path)"
+                >
+                  <Clapperboard class="w-4 h-4" />
+                </button>
+                <button
+                  class="text-text-muted hover:text-text-primary"
+                  :title="t('batchFileList.details')"
+                  @click="toggleExpand(file.path)"
+                >
+                  <ChevronDown v-if="expanded.has(file.path)" class="w-4 h-4" />
+                  <ChevronRight v-else class="w-4 h-4" />
+                </button>
+              </div>
             </td>
           </tr>
           <tr v-if="hasError(file)" class="bg-error/5">

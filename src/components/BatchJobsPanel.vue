@@ -41,6 +41,17 @@ function openInTranscribe(job: BatchJob) {
   appStore.openInTranscribe(job.path);
   batchJobsStore.setPanelOpen(false);
 }
+
+function openInEditor(job: BatchJob) {
+  if (job.outputPath && job.params.autoMerge) {
+    appStore.openInEditor(job.outputPath);
+  } else if (job.outputPath) {
+    appStore.openInEditor(job.path, job.outputPath);
+  } else {
+    appStore.openInEditor(job.path);
+  }
+  batchJobsStore.setPanelOpen(false);
+}
 </script>
 
 <template>
@@ -167,6 +178,15 @@ function openInTranscribe(job: BatchJob) {
             />
           </div>
           <p v-if="job.message" class="text-xs text-text-muted mt-1.5">{{ job.message }}</p>
+          <button
+            v-if="job.stage === 'done'"
+            type="button"
+            class="mt-2 inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
+            data-testid="batch-job-open-editor"
+            @click="openInEditor(job)"
+          >
+            {{ t("batchJobs.openInEditor") }}
+          </button>
           <button
             v-if="job.needsTranscription"
             type="button"

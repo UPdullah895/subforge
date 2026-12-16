@@ -20,6 +20,8 @@ export interface EditorMedia {
   audioCodec?: string | null;
   width?: number | null;
   height?: number | null;
+  sizeBytes?: number | null;
+  bitRate?: number | null;
   streams: EditorStream[];
   playable: boolean;
   videoSafe?: boolean;

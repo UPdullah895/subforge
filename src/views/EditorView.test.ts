@@ -8,6 +8,9 @@ vi.mock("../api/client", () => ({
   isTauri: () => true,
   apiInvoke: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock("../api/events", () => ({
+  apiListen: vi.fn().mockResolvedValue(() => {}),
+}));
 
 import EditorView from "./EditorView.vue";
 import { useEditorStore } from "../stores/editorStore";

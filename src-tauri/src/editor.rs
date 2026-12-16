@@ -94,6 +94,8 @@ pub struct MediaInfo {
     pub audio_codec: Option<String>,
     pub width: Option<u64>,
     pub height: Option<u64>,
+    pub size_bytes: Option<u64>,
+    pub bit_rate: Option<u64>,
     pub streams: Vec<MediaStream>,
     /// A hint only: WebKit can still reject a "playable" file. The frontend tries
     /// native playback and calls `editor_prepare_preview(force = true)` on error.
@@ -252,6 +254,13 @@ fn probe_sync(path: &str) -> Result<MediaInfo, String> {
         .as_str()
         .unwrap_or_default()
         .to_string();
+    let size_bytes = value["format"]["size"]
+        .as_str()
+        .and_then(|v| v.parse::<u64>().ok())
+        .or_else(|| std::fs::metadata(&media).ok().map(|meta| meta.len()));
+    let bit_rate = value["format"]["bit_rate"]
+        .as_str()
+        .and_then(|v| v.parse::<u64>().ok());
 
     let mut streams = Vec::new();
     let mut video_codec = None;
@@ -330,6 +339,8 @@ fn probe_sync(path: &str) -> Result<MediaInfo, String> {
         audio_codec,
         width,
         height,
+        size_bytes,
+        bit_rate,
         streams,
         playable,
         video_safe,
@@ -854,15 +865,44 @@ pub async fn editor_save_subtitle(request: SaveSubtitleRequest) -> Result<Editor
         .map_err(|e| e.to_string())?
 }
 
-fn extract_subtitle_sync(video: &str, stream_index: usize) -> Result<String, String> {
+fn extract_language_code(raw: Option<&str>) -> String {
+    let value: String = raw
+        .unwrap_or("und")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(12)
+        .collect();
+    if value.is_empty() {
+        "und".to_string()
+    } else {
+        value
+    }
+}
+
+fn extract_subtitle_sync(
+    video: &str,
+    stream_index: usize,
+    language: Option<&str>,
+) -> Result<String, String> {
     let media = canonical_regular(video, &[VIDEO_EXTS].concat(), "video")?;
     let ffmpeg = tool(ToolId::Ffmpeg)?;
-    let dir = cache_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("could not create the cache: {e}"))?;
-    let output = dir.join(format!(
-        "extracted-{}-{stream_index}.srt",
-        media_key(&media, false)
-    ));
+    let parent = media
+        .parent()
+        .ok_or_else(|| "the video has no parent folder".to_string())?;
+    let stem = media
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or("subtitle");
+    let lang = extract_language_code(language);
+    let base = format!("{stem}.{lang}.{stream_index}");
+    // Readable, next to the work, and never silently overwriting an earlier
+    // extraction for the same video/language/track.
+    let mut output = parent.join(format!("{base}.srt"));
+    let mut version = 2;
+    while output.exists() && version < 1000 {
+        output = parent.join(format!("{base} ({version}).srt"));
+        version += 1;
+    }
     let mut args: Vec<String> = vec!["-y".into(), "-v".into(), "error".into(), "-i".into()];
     args.push(media.to_string_lossy().to_string());
     args.extend([
@@ -884,10 +924,16 @@ fn extract_subtitle_sync(video: &str, stream_index: usize) -> Result<String, Str
 }
 
 #[tauri::command]
-pub async fn editor_extract_subtitle(video: String, stream_index: usize) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || extract_subtitle_sync(&video, stream_index))
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn editor_extract_subtitle(
+    video: String,
+    stream_index: usize,
+    language: Option<String>,
+) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        extract_subtitle_sync(&video, stream_index, language.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -895,16 +941,54 @@ pub fn editor_find_sidecar(video: String) -> Option<String> {
     let path = Path::new(&video);
     let stem = path.file_stem()?.to_str()?;
     let parent = path.parent()?;
-    // Prefer an Arabic, then any language, then a bare sidecar.
-    let mut candidates = vec![format!("{stem}.ar.srt"), format!("{stem}.srt")];
-    for ext in ["ass", "ssa", "vtt"] {
-        candidates.push(format!("{stem}.ar.{ext}"));
+    let exts = ["srt", "ass", "ssa", "vtt"];
+    let langs = ["ar", "ara", "en", "eng"];
+    // Prefer a same-basename sidecar, Arabic first, then any language code.
+    let mut candidates = Vec::new();
+    for ext in exts {
+        for lang in langs {
+            candidates.push(format!("{stem}.{lang}.{ext}"));
+        }
         candidates.push(format!("{stem}.{ext}"));
     }
-    candidates
+    if let Some(found) = candidates
         .into_iter()
         .map(|name| parent.join(name))
         .find(|candidate| candidate.is_file())
+    {
+        return Some(found.to_string_lossy().to_string());
+    }
+    // Also accept names such as `Show.S01E01.ara.srt` or the readable
+    // `Show.ara.2.srt` produced by embedded-track extraction.
+    let prefix = format!("{stem}.");
+    let mut matches: Vec<std::path::PathBuf> = std::fs::read_dir(parent)
+        .ok()?
+        .filter_map(|entry| entry.ok().map(|item| item.path()))
+        .filter(|entry| {
+            entry.is_file()
+                && entry
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        name.starts_with(&prefix)
+                            && exts.iter().any(|ext| {
+                                name.to_ascii_lowercase().ends_with(&format!(".{ext}"))
+                            })
+                    })
+        })
+        .collect();
+    matches.sort_by_key(|entry| {
+        let name = entry
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let arabic = name.contains(".ar.") || name.contains(".ara.");
+        (!arabic, name)
+    });
+    matches
+        .into_iter()
+        .next()
         .map(|candidate| candidate.to_string_lossy().to_string())
 }
 

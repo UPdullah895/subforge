@@ -16,3 +16,11 @@ export async function openPath(path: string): Promise<void> {
   const { openPath: open } = await import("@tauri-apps/plugin-opener");
   await open(path);
 }
+
+
+/** Reveals a file in the system file manager (selects it when supported). */
+export async function revealPath(path: string): Promise<void> {
+  if (!isTauri()) return;
+  const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
+  await revealItemInDir(path);
+}

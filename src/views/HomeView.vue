@@ -8,6 +8,7 @@ import {
   Coins,
   Download,
   FileText,
+  FolderOpen,
   Languages,
   Lightbulb,
   Mic,
@@ -20,15 +21,25 @@ import { useAppStore } from "../stores/appStore";
 import { useStatsStore } from "../stores/statsStore";
 import { useUpdateStore } from "../stores/updateStore";
 import { apiListen } from "../api/events";
-import { openExternal } from "../utils/openExternal";
+import { openExternal, revealPath } from "../utils/openExternal";
 import { recentReleases } from "../utils/changelog";
+import { useToastStore } from "../stores/toastStore";
 
 const { t, locale } = useI18n();
 const app = useAppStore();
 const stats = useStatsStore();
 const update = useUpdateStore();
 
-const releases = recentReleases(5);
+const releases = recentReleases(20);
+const visibleReleases = computed(() =>
+  showAllReleases.value ? releases : releases.slice(0, 3)
+);
+const showAllReleases = ref(false);
+const showAllRecent = ref(false);
+const visibleRecent = computed(() =>
+  showAllRecent.value ? stats.stats.recent : stats.stats.recent.slice(0, 3)
+);
+const toast = useToastStore();
 const fullChangelog = "https://github.com/UPdullah895/subforge/blob/main/CHANGELOG.md";
 const tipOffset = ref(0);
 const dayIndex = Math.floor(Date.now() / 86_400_000);
@@ -86,6 +97,15 @@ function nextTip(): void {
 
 function openRecent(): void {
   app.navigate("translate");
+}
+
+async function revealRecent(job: { output?: string | null }): Promise<void> {
+  if (!job.output) return;
+  try {
+    await revealPath(job.output);
+  } catch (e) {
+    toast.error(t("home.openLocationFailed"), e instanceof Error ? e.message : String(e));
+  }
 }
 
 async function checkNow(): Promise<void> {
@@ -297,9 +317,9 @@ function onFocus(): void {
           </button>
         </div>
         <ul class="divide-y divide-border overflow-hidden rounded-lg border border-border bg-bg-secondary">
-          <li v-for="job in stats.stats.recent.slice(0, 5)" :key="job.id">
+          <li v-for="job in visibleRecent" :key="job.id" class="flex items-center">
             <button
-              class="flex w-full items-center gap-3 px-4 py-3 text-start transition-colors hover:bg-bg-hover"
+              class="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-start transition-colors hover:bg-bg-hover"
               @click="openRecent"
             >
               <component :is="statusIcon(job.status)" :class="['h-4 w-4 shrink-0', statusClass(job.status)]" />
@@ -308,8 +328,24 @@ function onFocus(): void {
               <span class="text-xs text-text-muted">{{ fmt(job.words) }} {{ t("home.wordsShort") }}</span>
               <span class="hidden text-xs text-text-muted md:inline">{{ relativeTime(job.at) }}</span>
             </button>
+            <button
+              v-if="job.output"
+              class="me-2 shrink-0 rounded-md p-2 text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary"
+              :title="t('home.openLocation')"
+              :aria-label="t('home.openLocation')"
+              @click="revealRecent(job)"
+            >
+              <FolderOpen class="h-4 w-4" />
+            </button>
           </li>
         </ul>
+        <button
+          v-if="stats.stats.recent.length > 3"
+          class="mt-2 w-full rounded-lg border border-border bg-bg-secondary px-3 py-2 text-xs text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
+          @click="showAllRecent = !showAllRecent"
+        >
+          {{ showAllRecent ? t("home.showLess") : t("home.showAllFiles", { count: stats.stats.recent.length }) }}
+        </button>
       </section>
 
       <!-- Updates -->
@@ -400,7 +436,7 @@ function onFocus(): void {
           </div>
           <p v-if="releases.length === 0" class="text-xs text-text-muted">{{ t("home.noReleases") }}</p>
           <ul v-else class="space-y-3">
-            <li v-for="release in releases" :key="release.version" class="rounded-md border border-border/70 p-3">
+            <li v-for="release in visibleReleases" :key="release.version" class="rounded-md border border-border/70 p-3">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="text-xs font-semibold text-text-primary">v{{ release.version }}</span>
                 <span
@@ -423,6 +459,13 @@ function onFocus(): void {
               </ul>
             </li>
           </ul>
+          <button
+            v-if="releases.length > 3"
+            class="mt-2 w-full rounded-lg border border-border px-3 py-2 text-xs text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
+            @click="showAllReleases = !showAllReleases"
+          >
+            {{ showAllReleases ? t("home.showLess") : t("home.showAllUpdates", { count: releases.length }) }}
+          </button>
         </div>
       </section>
 

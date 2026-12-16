@@ -25,6 +25,8 @@ import {
   ZoomOut,
 } from "lucide-vue-next";
 import { apiInvoke, isTauri } from "../api/client";
+import { apiListen } from "../api/events";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import { open, save as saveDialog } from "../utils/dialog";
 import { useEditorStore, type EditorCue, type EditorStream } from "../stores/editorStore";
 import { useToastStore } from "../stores/toastStore";
@@ -41,6 +43,8 @@ import CleanDialog from "../components/editor/CleanDialog.vue";
 import SyncDialog from "../components/editor/SyncDialog.vue";
 import TranslateView from "./TranslateView.vue";
 import TranscribeView from "./TranscribeView.vue";
+import MuxDialog from "../components/editor/MuxDialog.vue";
+import type { MuxStartPayload } from "../components/editor/mux";
 
 const { t } = useI18n();
 const editor = useEditorStore();
@@ -99,6 +103,19 @@ const cleanBusy = ref(false);
 const syncBusy = ref(false);
 const syncResult = ref<SyncCheckResponse | null>(null);
 const syncError = ref<string | null>(null);
+// Advanced merge dialog state
+const muxDialogOpen = ref(false);
+const muxRunning = ref(false);
+const muxJobId = ref<string | null>(null);
+const muxProgress = ref(0);
+const muxMessage = ref("");
+const muxError = ref<string | null>(null);
+const muxOutput = ref("");
+const muxResultOutput = ref<string | null>(null);
+const muxResultSize = ref<number | null>(null);
+const muxDefaultOutput = ref("");
+let unlistenMuxProgress: UnlistenFn | null = null;
+let unlistenMuxComplete: UnlistenFn | null = null;
 const loadWarnings = ref<string[]>([]);
 let warningRequest = 0;
 let raf = 0;
@@ -627,6 +644,7 @@ async function extractTrack(stream: EditorStream): Promise<void> {
     const path = await apiInvoke<string>("editor_extract_subtitle", {
       video: editor.videoPath,
       streamIndex: stream.index,
+      language: stream.language ?? null,
     });
     await editor.openSubtitle(path);
     subtitleLanguage.value = stream.language ?? null;
@@ -976,28 +994,58 @@ async function muxSubtitle(): Promise<void> {
     const saved = await saveCurrent(false);
     if (!saved) return;
   }
-  const defaultOutput = editor.videoPath.replace(/\.[^.]+$/, ".muxed.mkv");
-  const output = await saveDialog({
-    title: t("editor.mux"),
-    defaultPath: defaultOutput,
-    filters: [{ name: "MKV", extensions: ["mkv"] }],
-  });
-  if (!output) return;
+  muxDefaultOutput.value = editor.videoPath.replace(/\.[^.]+$/, ".muxed.mkv");
+  muxProgress.value = 0;
+  muxMessage.value = "";
+  muxError.value = null;
+  muxOutput.value = "";
+  muxResultOutput.value = null;
+  muxResultSize.value = null;
+  muxDialogOpen.value = true;
+}
+
+async function startMux(payload: MuxStartPayload): Promise<void> {
+  if (!editor.videoPath || !editor.subtitlePath) return;
+  muxRunning.value = true;
+  muxProgress.value = 0;
+  muxError.value = null;
+  muxMessage.value = t("editor.muxRunning");
+  muxOutput.value = payload.outputPath;
+  muxResultOutput.value = null;
+  muxResultSize.value = null;
   try {
-    await apiInvoke<string>("merge_subtitle_into_video", {
-      videoPath: editor.videoPath,
-      subtitlePath: editor.subtitlePath,
-      outputPath: output,
-      language: null,
-      chapters: editor.chapters.map((chapter) => ({
-        startMs: chapter.timeMs,
-        endMs: chapter.endMs,
-        title: chapter.title,
-      })),
+    const jobId = await apiInvoke<string>("mux_video_advanced", {
+      request: {
+        videoPath: editor.videoPath,
+        subtitlePath: editor.subtitlePath,
+        outputPath: payload.outputPath,
+        language: subtitleLanguage.value ?? null,
+        durationMs: editor.durationMs,
+        videoStream: payload.videoStream,
+        audioStreams: payload.audioStreams,
+        subtitleStreams: payload.subtitleStreams,
+        compress: payload.compress,
+        chapters: editor.chapters.map((chapter) => ({
+          startMs: chapter.timeMs,
+          endMs: chapter.endMs,
+          title: chapter.title,
+        })),
+      },
     });
-    toast.info(t("editor.muxStarted"), output);
+    muxJobId.value = jobId;
   } catch (e) {
-    toast.error(t("editor.muxFailed"), e instanceof Error ? e.message : String(e));
+    muxRunning.value = false;
+    muxError.value = e instanceof Error ? e.message : String(e);
+  }
+}
+
+async function cancelMux(): Promise<void> {
+  if (!muxJobId.value) return;
+  try {
+    await apiInvoke("cancel_job", { request: { job_id: muxJobId.value } });
+    muxMessage.value = t("editor.muxCancelling");
+  } catch (e) {
+    muxError.value = e instanceof Error ? e.message : String(e);
   }
 }
 
@@ -1200,9 +1248,21 @@ function onKeydown(event: KeyboardEvent): void {
     closeModal();
     return;
   }
-  if (typing || modal.value) return;
   const binding = bindingFromEvent(event);
   const action = binding ? actionByBinding.value.get(binding) : undefined;
+  // Undo/redo must work even while focus is inside a cue textarea/input:
+  // otherwise the browser does a local input undo and the editor history
+  // (which owns move/resize/markers too) never sees the shortcut.
+  if (!modal.value && action && (
+    action === "editor.undo" ||
+    action === "editor.redo" ||
+    action === "editor.redoAlt"
+  )) {
+    event.preventDefault();
+    ACTIONS[action]?.();
+    return;
+  }
+  if (typing || modal.value) return;
   if (!action) return;
   event.preventDefault();
   ACTIONS[action]?.();
@@ -1244,6 +1304,72 @@ onMounted(async () => {
   loadUiState();
   window.addEventListener("keydown", onKeydown);
   window.addEventListener("beforeunload", beforeUnload);
+  if (isTauri()) {
+  try {
+    unlistenMuxProgress = await apiListen<{ job_id: string; progress: number; message?: string }>(
+      "job-progress",
+      ({ job_id, progress, message }) => {
+        if (job_id !== muxJobId.value) return;
+        muxProgress.value = Math.max(0, Math.min(100, progress));
+        if (message) muxMessage.value = message;
+      }
+    );
+    unlistenMuxComplete = await apiListen<{
+      job_id: string;
+      status: string;
+      message?: string;
+      details?: string | null;
+      output_path?: string;
+      output_size?: number | null;
+    }>("job-completed", ({ job_id, status, message, output_path, output_size }) => {
+      if (job_id !== muxJobId.value) return;
+      muxRunning.value = false;
+      muxJobId.value = null;
+      if (status === "completed") {
+        muxProgress.value = 100;
+        muxResultOutput.value = output_path ?? muxOutput.value;
+        muxResultSize.value = output_size ?? null;
+        toast.success(t("editor.muxComplete"), output_path ?? muxOutput.value);
+      } else if (status === "cancelled") {
+        muxMessage.value = t("editor.muxCancelled");
+        muxError.value = null;
+      } else {
+        muxError.value = message || t("editor.muxFailed");
+        toast.error(t("editor.muxFailed"), message ?? "");
+      }
+    });
+  } catch {
+    // Browser/no event channel: the dialog still works, completion is reported by invoke errors.
+  }
+  }
+  const pendingVideo = appStore.pendingEditorVideo;
+  const pendingSubtitle = appStore.pendingEditorSubtitle;
+  appStore.pendingEditorVideo = null;
+  appStore.pendingEditorSubtitle = null;
+  if (pendingVideo) {
+    await loadVideo(pendingVideo);
+    if (pendingSubtitle && editor.subtitlePath !== pendingSubtitle) {
+      try {
+        await editor.openSubtitle(pendingSubtitle);
+        subtitleLanguage.value = languageFromPath(pendingSubtitle);
+        selectedSubtitle.value = "file";
+        selectedRows.value = new Set();
+      } catch {
+        // The video is already open; the sidecar failure is shown by openVideo.
+      }
+    }
+    return;
+  }
+  if (pendingSubtitle) {
+    try {
+      await editor.openSubtitle(pendingSubtitle);
+      subtitleLanguage.value = languageFromPath(pendingSubtitle);
+      selectedSubtitle.value = "file";
+    } catch {
+      // Leave the empty editor usable.
+    }
+    return;
+  }
   if (editor.videoPath) {
     videoSrc.value = isTauri()
       ? convertFileSrc(editor.previewPath || editor.videoPath)
@@ -1263,6 +1389,8 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
   window.removeEventListener("beforeunload", beforeUnload);
+  unlistenMuxProgress?.();
+  unlistenMuxComplete?.();
   cancelAnimationFrame(raf);
   saveUiState();
 });
@@ -1823,6 +1951,29 @@ watch(
         </div>
       </div>
     </template>
+
+    <MuxDialog
+      v-if="muxDialogOpen"
+      :video-path="editor.videoPath ?? ''"
+      :video-name="editor.videoPath?.split(/[/\\]/).pop() ?? ''"
+      :subtitle-name="editor.subtitlePath?.split(/[/\\]/).pop() ?? ''"
+      :duration-ms="editor.durationMs"
+      :size-bytes="editor.media.sizeBytes"
+      :bit-rate="editor.media.bitRate"
+      :audio-streams="audioStreams"
+      :subtitle-streams="subtitleStreams"
+      :video-stream="editor.media.streams.find((stream) => stream.kind === 'video')?.index ?? null"
+      :initial-output="muxDefaultOutput"
+      :running="muxRunning"
+      :progress="muxProgress"
+      :message="muxMessage"
+      :error="muxError"
+      :result-output="muxResultOutput"
+      :result-size="muxResultSize"
+      @close="muxDialogOpen = false"
+      @start="startMux"
+      @cancel="cancelMux"
+    />
 
     <!-- Modal workspace: translate, speech-to-text, clean, auto sync -->
     <div v-if="modal" class="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-3" @click.self="closeModal">

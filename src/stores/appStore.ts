@@ -132,6 +132,9 @@ export const useAppStore = defineStore("app", () => {
   const view = ref<ViewName>("home");
   /** A file another view asked the transcribe page to open. */
   const pendingTranscribeFile = ref<string | null>(null);
+  /** A file handed to the editor from Batch (video + optional subtitle). */
+  const pendingEditorVideo = ref<string | null>(null);
+  const pendingEditorSubtitle = ref<string | null>(null);
   const toolRegistry = ref<ToolRegistry | null>(null);
   const toolStatus = ref<ToolStatus[]>([]);
   const config = ref<AppConfig | null>(null);
@@ -238,6 +241,12 @@ export const useAppStore = defineStore("app", () => {
     view.value = next;
   }
 
+  function openInEditor(videoPath: string, subtitlePath: string | null = null) {
+    pendingEditorVideo.value = videoPath;
+    pendingEditorSubtitle.value = subtitlePath;
+    view.value = "editor";
+  }
+
   /** Sends a video to Speech to Text, which is what a subtitle-less file needs. */
   function openInTranscribe(path: string) {
     pendingTranscribeFile.value = path;
@@ -253,6 +262,8 @@ export const useAppStore = defineStore("app", () => {
     toolsGroupOpen,
     view,
     pendingTranscribeFile,
+    pendingEditorVideo,
+    pendingEditorSubtitle,
     toolRegistry,
     toolStatus,
     config,
@@ -269,6 +280,7 @@ export const useAppStore = defineStore("app", () => {
     toggleSidebar,
     toggleToolsGroup,
     navigate,
+    openInEditor,
     openInTranscribe,
   };
 });

@@ -12,6 +12,7 @@ pub mod tools;
 
 use commands::{
     audio as audio_cmds, batch as batch_cmds, deps as deps_cmds, jobs as jobs_cmds,
+    mux as mux_cmds,
     paths as paths_cmds, providers as providers_cmds, rename as rename_cmds,
     subtitle as subtitle_cmds, subtitle_sources as subtitle_sources_cmds,
     transcribe as transcribe_cmds, translate as translate_cmds, update as update_cmds,
@@ -98,6 +99,7 @@ pub fn run() {
             subtitle_cmds::extract_subtitle,
             subtitle_cmds::extract_all_subtitles,
             subtitle_cmds::merge_subtitle_into_video,
+            mux_cmds::mux_video_advanced,
             subtitle_cmds::remove_subtitle_tracks,
             subtitle_cmds::convert_subtitle_format,
             subtitle_cmds::shift_subtitle_timing,

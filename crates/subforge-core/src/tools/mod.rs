@@ -153,7 +153,7 @@ impl ToolError {
     }
 
     /// Builds a [`ToolError::Failed`] from the raw output text (may be empty).
-    pub(crate) fn failed(tool: ToolId, status: &std::process::ExitStatus, details: String) -> Self {
+    pub fn failed(tool: ToolId, status: &std::process::ExitStatus, details: String) -> Self {
         let details = details.trim().to_string();
         let summary = match summarize(tool, &details) {
             Some(l) => truncate(&l, 300),
