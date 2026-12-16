@@ -778,7 +778,8 @@
     "openLocationFailed": "تعذر فتح موقع الملف.",
     "showLess": "عرض أقل",
     "showAllFiles": "عرض كل الملفات ({count})",
-    "showAllUpdates": "عرض كل التحديثات ({count})"
+    "showAllUpdates": "عرض كل التحديثات ({count})",
+    "extractedLegacyLabel": "ترجمة مستخرجة #{n}"
   },
   "notifications": {
     "bell": "الإشعارات ({count} غير مقروء)",

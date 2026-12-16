@@ -778,7 +778,8 @@
     "openLocationFailed": "Could not open the file location.",
     "showLess": "Show less",
     "showAllFiles": "Show all files ({count})",
-    "showAllUpdates": "Show all updates ({count})"
+    "showAllUpdates": "Show all updates ({count})",
+    "extractedLegacyLabel": "Extracted subtitle #{n}"
   },
   "notifications": {
     "bell": "Notifications ({count} unread)",

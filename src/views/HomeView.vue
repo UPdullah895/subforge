@@ -70,6 +70,14 @@ function sinceLabel(): string {
   return stats.stats.since ? t("home.since", { version: stats.stats.since }) : "";
 }
 
+function displayFile(file: string): string {
+  // Older builds saved extracted subtitles as `extracted-<hash>-N.srt`.
+  // Keep those history rows readable; new extractions use Work.lang.N.srt.
+  const legacy = /^extracted-[0-9a-f]+-(\d+)\.(?:srt|ass|ssa|vtt)$/i.exec(file);
+  if (legacy) return t("home.extractedLegacyLabel", { n: legacy[1] });
+  return file;
+}
+
 function relativeTime(epoch: number): string {
   const seconds = Math.round(epoch - Date.now() / 1000);
   const abs = Math.abs(seconds);
@@ -323,7 +331,7 @@ function onFocus(): void {
               @click="openRecent"
             >
               <component :is="statusIcon(job.status)" :class="['h-4 w-4 shrink-0', statusClass(job.status)]" />
-              <span class="min-w-0 flex-1 truncate text-sm text-text-primary" dir="auto">{{ job.file }}</span>
+              <span class="min-w-0 flex-1 truncate text-sm text-text-primary" dir="auto">{{ displayFile(job.file) }}</span>
               <span class="hidden text-xs text-text-muted sm:inline">{{ job.engine }}</span>
               <span class="text-xs text-text-muted">{{ fmt(job.words) }} {{ t("home.wordsShort") }}</span>
               <span class="hidden text-xs text-text-muted md:inline">{{ relativeTime(job.at) }}</span>
