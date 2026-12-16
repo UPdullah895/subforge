@@ -45,6 +45,7 @@ const startParams = {
   sourceLang: "en",
   targetLangs: ["ar"],
   autoMerge: true,
+  deleteOriginal: false,
   setDefaultSubtitle: false,
 };
 
@@ -119,6 +120,7 @@ describe("batchJobsStore", () => {
       target_lang: "ar",
       auto_merge: true,
       set_default_subtitle: false,
+      delete_original_after_merge: false,
       host: "http://localhost:11434",
       model: "qwen2.5",
     });
@@ -151,6 +153,7 @@ describe("batchJobsStore", () => {
       sourceLang: "en",
       targetLang: "ar",
       autoMerge: true,
+      deleteOriginal: false,
       setDefaultSubtitle: false,
     });
     expect(attempts).toBe(2);
@@ -186,6 +189,7 @@ describe("batchJobsStore", () => {
         sourceLang: "en",
         targetLang: "ar",
         autoMerge: true,
+        deleteOriginal: false,
         setDefaultSubtitle: false,
       },
     };
@@ -254,6 +258,7 @@ describe("batchJobsStore", () => {
           sourceLang: "en",
           targetLang: "ar",
           autoMerge: true,
+          deleteOriginal: false,
           setDefaultSubtitle: false,
         },
       },
@@ -270,6 +275,7 @@ describe("batchJobsStore", () => {
           sourceLang: "en",
           targetLang: "ar",
           autoMerge: true,
+          deleteOriginal: false,
           setDefaultSubtitle: false,
         },
       }

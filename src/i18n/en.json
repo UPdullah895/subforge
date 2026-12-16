@@ -223,7 +223,24 @@
     "applyToAll": "Apply to all",
     "done": "Renamed {n} file(s)",
     "alsoSubtitles": "Also rename their subtitle files",
-    "alsoSubtitlesCount": "{n} found"
+    "alsoSubtitlesCount": "{n} found",
+    "sourcePattern": "Episode pattern in current names",
+    "sourcePatternPlaceholder": "auto, or S{s}E{e} / {s}x{e} / E{e} / - {e} - / [{e}]",
+    "sourcePatternHint": "How episode numbers are written in the files you have. {s} = season, {e} = episode. Auto tries the common patterns.",
+    "autoDetect": "Auto detect",
+    "seasonRanges": "Season ranges",
+    "seasonRangesHint": "Map source episode numbers to a season and optionally change the starting episode.",
+    "addSeason": "Add season",
+    "season": "Season",
+    "fromEpisode": "From",
+    "toEpisode": "To",
+    "startEpisode": "Starts at",
+    "seasonExample": "Example: Season 1: 1-120, Season 2: 121-200; set Starts at to 1 on Season 2 to renumber 121 as E01.",
+    "fallbackStart": "Number files with no episode mark from",
+    "fallbackStartHint": "Used only when no episode number can be read from the name, in list order.",
+    "removeSeason": "Remove season",
+    "nameRequired": "Enter the series name first.",
+    "rulesRequired": "Add at least one season range first."
   },
   "mergeSubs": {
     "title": "Merge External Subtitles",
@@ -293,7 +310,9 @@
     "releaseMismatch": "The subtitle release does not match the video: {detail}",
     "encodingConverted": "Converted from {encoding} to UTF-8",
     "unparsed": "The subtitle could not be parsed and was saved unchanged.",
-    "openSyncTools": "Open sync tools"
+    "openSyncTools": "Open sync tools",
+    "deleteOriginal": "Delete the original video after a successful merge",
+    "deleteOriginalHint": "The merged MKV stays; the source video is removed only after the merge completes. If removal fails the source is kept and reported."
   },
   "batchJobs": {
     "title": "Batch jobs",
@@ -445,7 +464,8 @@
     "noSubtitleSelected": "No subtitle selected",
     "noSubtitleSelectedDesc": "Open a subtitle file and choose a translation engine to get started.",
     "errorOutOfMemory": "The model did not fit in the GPU's memory. Close other GPU apps (games, browsers with video), pick a smaller model, or run the translation on the CPU.",
-    "errorGeminiBusy": "Gemini's servers are busy right now (HTTP 503). The app retried a few times; wait a moment or choose another model."
+    "errorGeminiBusy": "Gemini's servers are busy right now (HTTP 503). The app retried a few times; wait a moment or choose another model.",
+    "openInEditor": "Open in editor"
   },
   "settings": {
     "title": "Settings",
@@ -978,7 +998,11 @@
     "loadWarnings": "{count} note(s) about this file",
     "warningEncoding": "Decoded from {encoding}",
     "warningBom": "The file starts with a byte-order mark",
-    "warningCrlf": "Windows line endings were normalised"
+    "warningCrlf": "Windows line endings were normalised",
+    "translationLoaded": "Translated subtitle opened in the editor.",
+    "translationLoadFailed": "Could not open the translated subtitle.",
+    "translateSaveFailed": "Could not save the current subtitle before translating.",
+    "transcriptionLoaded": "Transcribed subtitle opened in the editor."
   },
   "video": {
     "playPause": "Play / Pause",

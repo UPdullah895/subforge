@@ -79,6 +79,7 @@ const LANG_ALIASES: Record<string, string[]> = {
 const sourceLang = ref("en");
 const targetLangs = ref<string[]>(["ar"]);
 const autoMerge = ref(true);
+const deleteOriginal = ref(false);
 const setDefaultSubtitle = ref(false);
 const provider = ref<EngineType>("ollama");
 const starting = ref(false);
@@ -305,6 +306,7 @@ async function startPipeline() {
         sourceLang: sourceLang.value,
         targetLangs: [...targetLangs.value],
         autoMerge: autoMerge.value,
+        deleteOriginal: deleteOriginal.value,
         setDefaultSubtitle: setDefaultSubtitle.value,
         trackIds: { ...selectedTrackId },
       },
@@ -689,6 +691,21 @@ function openSyncTools(job: BatchJob) {
           <label class="flex items-center gap-2 text-xs text-text-secondary mt-4">
             <input v-model="autoMerge" type="checkbox" class="accent-accent" />
             {{ t("autoTranslate.autoMerge") }}
+          </label>
+          <label
+            v-if="autoMerge"
+            class="flex items-start gap-2 text-xs text-text-secondary mt-2"
+          >
+            <input
+              v-model="deleteOriginal"
+              type="checkbox"
+              class="accent-accent mt-0.5"
+              data-testid="batch-delete-original"
+            />
+            <span>
+              {{ t("autoTranslate.deleteOriginal") }}
+              <small class="block text-[10px] text-text-muted mt-0.5">{{ t("autoTranslate.deleteOriginalHint") }}</small>
+            </span>
           </label>
           <label
             v-if="autoMerge && showSetDefaultSubtitle"

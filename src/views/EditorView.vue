@@ -688,7 +688,37 @@ async function openTranslate(): Promise<void> {
   if (!editor.subtitlePath && editor.videoPath && subtitleStreams.value.length) {
     await extractTrack(subtitleStreams.value[0]);
   }
+  // Translate reads the saved document; flush editor edits first so it does
+  // not translate a stale copy while the table shows newer cues.
+  if (editor.subtitlePath && editor.dirty) {
+    try {
+      await editor.save();
+    } catch (e) {
+      toast.error(t("editor.translateSaveFailed"), e instanceof Error ? e.message : String(e));
+      return;
+    }
+  }
   modal.value = "translate";
+}
+
+async function onTranscribed(output: string): Promise<void> {
+  await onTranslated(output, "editor.transcriptionLoaded");
+}
+
+async function onTranslated(output: string, successKey = "editor.translationLoaded"): Promise<void> {
+  if (!output) return;
+  try {
+    await editor.openSubtitle(output);
+    await nextTick();
+    subtitleLanguage.value = languageFromPath(output);
+    selectedRows.value = new Set();
+    selectionAnchor.value = null;
+    selectedSubtitle.value = "file";
+    modal.value = null;
+    toast.success(t(successKey), output);
+  } catch (e) {
+    toast.error(t("editor.translationLoadFailed"), e instanceof Error ? e.message : String(e));
+  }
 }
 
 function openTranscribe(): void {
@@ -1810,8 +1840,12 @@ watch(
           </button>
         </header>
         <div class="min-h-0 flex-1 overflow-hidden">
-          <TranslateView v-if="modal === 'translate'" :initial-input="editor.subtitlePath || editor.videoPath" />
-          <TranscribeView v-else-if="modal === 'transcribe'" />
+          <TranslateView
+            v-if="modal === 'translate'"
+            :initial-input="editor.subtitlePath || editor.videoPath"
+            @translated="onTranslated"
+          />
+          <TranscribeView v-else-if="modal === 'transcribe'" @transcribed="onTranscribed" />
           <GlossaryDialog v-else-if="modal === 'glossary'" @close="modal = null" />
 
           <CleanDialog

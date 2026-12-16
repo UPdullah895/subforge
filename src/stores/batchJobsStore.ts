@@ -29,6 +29,7 @@ export interface BatchJobParams {
   sourceLang: string;
   targetLang: string;
   autoMerge: boolean;
+  deleteOriginal: boolean;
   setDefaultSubtitle: boolean;
   trackId?: number;
 }
@@ -53,6 +54,7 @@ export interface BatchStartParams {
   targetLang?: string;
   targetLangs?: string[];
   autoMerge: boolean;
+  deleteOriginal?: boolean;
   setDefaultSubtitle: boolean;
   trackIds?: Record<string, number>;
 }
@@ -203,6 +205,7 @@ export const useBatchJobsStore = defineStore("batchJobs", () => {
       target_lang: job.lang,
       auto_merge: job.params.autoMerge,
       set_default_subtitle: job.params.autoMerge && job.params.setDefaultSubtitle,
+      delete_original_after_merge: job.params.autoMerge && job.params.deleteOriginal,
     };
     if (job.params.provider === "ollama") {
       request.host = translateStore.ollamaHost;
@@ -350,6 +353,7 @@ export const useBatchJobsStore = defineStore("batchJobs", () => {
             sourceLang: params.sourceLang,
             targetLang: lang,
             autoMerge: params.autoMerge,
+            deleteOriginal: params.autoMerge && !!params.deleteOriginal,
             setDefaultSubtitle: params.setDefaultSubtitle,
             trackId: params.trackIds?.[path],
           },

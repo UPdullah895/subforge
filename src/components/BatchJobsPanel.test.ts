@@ -14,6 +14,7 @@ const baseParams = {
   sourceLang: "en",
   targetLang: "ar",
   autoMerge: true,
+  deleteOriginal: false,
   setDefaultSubtitle: false,
 };
 

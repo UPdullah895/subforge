@@ -204,8 +204,10 @@ export const useTranscribeStore = defineStore("transcribe", () => {
       });
 
       addJob(jobId, options.input);
+      return jobId;
     } catch (e) {
       error.value = `Failed to start transcription: ${errorText(e)}`;
+      return null;
     }
   }
 

@@ -33,8 +33,10 @@ import {
   Trash2,
 } from "lucide-vue-next";
 
+const emit = defineEmits<{ (e: "transcribed", output: string): void }>();
 const transcribeStore = useTranscribeStore();
 const appStore = useAppStore();
+const jobOutputs = ref<Record<string, string>>({});
 
 const selectedFiles = ref<string[]>([]);
 
@@ -125,7 +127,7 @@ async function startTranscription() {
   transcribing.value = true;
   for (const file of selectedFiles.value) {
     const output = buildOutputPath(file, outputFormat.value);
-    await transcribeStore.startTranscription({
+    const jobId = await transcribeStore.startTranscription({
       input: file,
       output,
       model: selectedModel.value,
@@ -135,6 +137,7 @@ async function startTranscription() {
       wordTimestamps: wordTimestamps.value,
       vadFilter: vadFilter.value,
     });
+    if (jobId) jobOutputs.value[jobId] = output;
   }
   transcribing.value = false;
 }
@@ -167,6 +170,9 @@ onMounted(async () => {
     "job-completed",
     ({ job_id, status, message, details }) => {
       transcribeStore.completeJob(job_id, status as JobStatus, message, details);
+      if (status === "completed" && jobOutputs.value[job_id]) {
+        emit("transcribed", jobOutputs.value[job_id]);
+      }
     }
   );
 });
