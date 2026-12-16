@@ -1073,7 +1073,10 @@
     "muxFlagVisual": "Visual impaired",
     "muxFlagCommentary": "Commentary",
     "muxFlagOriginal": "Original language",
-    "muxFlagDescriptions": "Text descriptions"
+    "muxFlagDescriptions": "Text descriptions",
+    "muxPaused": "Paused",
+    "muxPause": "Pause",
+    "muxResume": "Resume"
   },
   "video": {
     "playPause": "Play / Pause",

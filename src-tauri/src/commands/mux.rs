@@ -1,6 +1,6 @@
 use super::subtitle::MergeChapter;
 use super::CommandError;
-use crate::jobs::{Job, JobControlRegistry, JobStatus, JobType, SharedJobQueue};
+use crate::jobs::{Job, JobControl, JobControlRegistry, JobStatus, JobType, SharedJobQueue};
 use crate::tools::tool_paths;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -300,9 +300,25 @@ fn build_ffmpeg_args(req: &MuxRequest) -> Vec<String> {
     args
 }
 
+fn signal_process(pid: Option<u32>, stop: bool) -> bool {
+    #[cfg(unix)]
+    {
+        if let Some(pid) = pid {
+            let signal = if stop { "-STOP" } else { "-CONT" };
+            return std::process::Command::new("kill")
+                .args([signal, &pid.to_string()])
+                .status()
+                .map(|status| status.success())
+                .unwrap_or(false);
+        }
+    }
+    let _ = (pid, stop);
+    false
+}
+
 async fn run_ffmpeg_mux(
     req: &MuxRequest,
-    cancel: Option<&subforge_core::CancellationToken>,
+    control: Option<&Arc<JobControl>>,
     mut on_progress: impl FnMut(f64) + Send,
 ) -> Result<(), ToolError> {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt};
@@ -336,10 +352,30 @@ async fn run_ffmpeg_mux(
 
     let mut lines = tokio::io::BufReader::new(stdout).lines();
     let duration = req.duration_ms.max(1) as f64;
+    let pid = child.id();
+    let mut stopped = false;
     loop {
-        if cancel.is_some_and(|token| token.is_cancelled()) {
-            let _ = child.kill().await;
-            return Err(ToolError::Cancelled);
+        if let Some(control) = control {
+            if control.is_cancelled() {
+                if stopped {
+                    signal_process(pid, false);
+                }
+                let _ = child.kill().await;
+                return Err(ToolError::Cancelled);
+            }
+            let paused = control.is_paused();
+            if paused != stopped {
+                if signal_process(pid, paused) || !paused {
+                    stopped = paused;
+                }
+            }
+            if paused {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                continue;
+            }
+        } else if stopped {
+            signal_process(pid, false);
+            stopped = false;
         }
         let tick = tokio::time::sleep(std::time::Duration::from_millis(200));
         tokio::select! {
@@ -484,7 +520,7 @@ pub async fn mux_video_advanced(
             q.update_status(&job_id_clone, JobStatus::Running);
         }
 
-        let result = run_ffmpeg_mux(&request, Some(control.token()), |pct| {
+        let result = run_ffmpeg_mux(&request, Some(&control), |pct| {
             let mut q = queue_clone.lock().unwrap();
             q.update_progress(&job_id_clone, pct, None);
             let _ = app_clone.emit(

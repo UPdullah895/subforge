@@ -1073,7 +1073,10 @@
     "muxFlagVisual": "ضعاف البصر",
     "muxFlagCommentary": "تعليق",
     "muxFlagOriginal": "اللغة الأصلية",
-    "muxFlagDescriptions": "وصف نصي"
+    "muxFlagDescriptions": "وصف نصي",
+    "muxPaused": "متوقف مؤقتاً",
+    "muxPause": "إيقاف مؤقت",
+    "muxResume": "متابعة"
   },
   "video": {
     "playPause": "تشغيل / إيقاف",

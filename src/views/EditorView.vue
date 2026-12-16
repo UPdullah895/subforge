@@ -116,6 +116,7 @@ const syncError = ref<string | null>(null);
 // Advanced merge dialog state
 const muxDialogOpen = ref(false);
 const muxRunning = ref(false);
+const muxPaused = ref(false);
 const muxJobId = ref<string | null>(null);
 const muxProgress = ref(0);
 const muxMessage = ref("");
@@ -1106,6 +1107,7 @@ async function muxSubtitle(): Promise<void> {
 async function startMux(payload: MuxStartPayload): Promise<void> {
   if (!editor.videoPath || !editor.subtitlePath) return;
   muxRunning.value = true;
+  muxPaused.value = false;
   muxProgress.value = 0;
   muxError.value = null;
   muxMessage.value = t("editor.muxRunning");
@@ -1133,6 +1135,18 @@ async function startMux(payload: MuxStartPayload): Promise<void> {
     muxJobId.value = jobId;
   } catch (e) {
     muxRunning.value = false;
+    muxError.value = e instanceof Error ? e.message : String(e);
+  }
+}
+
+async function togglePauseMux(): Promise<void> {
+  if (!muxJobId.value) return;
+  try {
+    const command = muxPaused.value ? "resume_job" : "pause_job";
+    await apiInvoke(command, { request: { job_id: muxJobId.value } });
+    muxPaused.value = !muxPaused.value;
+    muxMessage.value = t(muxPaused.value ? "editor.muxPaused" : "editor.muxRunning");
+  } catch (e) {
     muxError.value = e instanceof Error ? e.message : String(e);
   }
 }
@@ -1424,6 +1438,7 @@ onMounted(async () => {
     }>("job-completed", ({ job_id, status, message, output_path, output_size }) => {
       if (job_id !== muxJobId.value) return;
       muxRunning.value = false;
+      muxPaused.value = false;
       muxJobId.value = null;
       if (status === "completed") {
         muxProgress.value = 100;
@@ -2108,6 +2123,7 @@ watch(
       :video-stream="editor.media.streams.find((stream) => stream.kind === 'video')?.index ?? null"
       :initial-output="muxDefaultOutput"
       :running="muxRunning"
+      :paused="muxPaused"
       :progress="muxProgress"
       :message="muxMessage"
       :error="muxError"
@@ -2116,6 +2132,7 @@ watch(
       @close="muxDialogOpen = false"
       @start="startMux"
       @cancel="cancelMux"
+      @pause="togglePauseMux"
     />
 
     <!-- Modal workspace: translate, speech-to-text, clean, auto sync -->

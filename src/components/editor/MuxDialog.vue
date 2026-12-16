@@ -22,6 +22,7 @@ const props = defineProps<{
   initialOutput: string;
   videoStream: number | null;
   running: boolean;
+  paused: boolean;
   progress: number;
   message: string;
   error: string | null;
@@ -33,6 +34,7 @@ const emit = defineEmits<{
   (e: "close"): void;
   (e: "start", payload: MuxStartPayload): void;
   (e: "cancel"): void;
+  (e: "pause"): void;
 }>();
 
 const outputPath = ref(props.initialOutput);
@@ -440,7 +442,7 @@ function close(): void {
 
         <div v-if="running" class="space-y-1.5">
           <div class="flex items-center justify-between text-[11px] text-text-secondary">
-            <span class="inline-flex items-center gap-1.5"><Loader2 class="h-3.5 w-3.5 animate-spin text-accent" /> {{ t("editor.muxRunning") }}</span>
+            <span class="inline-flex items-center gap-1.5"><Loader2 class="h-3.5 w-3.5 animate-spin text-accent" /> {{ paused ? t("editor.muxPaused") : t("editor.muxRunning") }}</span>
             <span class="font-mono">{{ Math.round(progress) }}%</span>
           </div>
           <div class="h-2 overflow-hidden rounded-full bg-bg-tertiary">
@@ -450,6 +452,9 @@ function close(): void {
       </div>
 
       <footer class="flex items-center justify-end gap-2 border-t border-border px-4 py-3">
+        <button v-if="running" class="editor-secondary" data-testid="mux-pause" @click="emit('pause')">
+          {{ paused ? t("editor.muxResume") : t("editor.muxPause") }}
+        </button>
         <button v-if="running" class="rounded-md border border-error/40 px-3 py-1.5 text-xs text-error hover:bg-error/10" @click="emit('cancel')">
           {{ t("editor.muxCancel") }}
         </button>
