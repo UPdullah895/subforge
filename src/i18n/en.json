@@ -2,7 +2,8 @@
   "app": {
     "comingSoon": "Coming soon",
     "comingSoonHint": "This feature is planned for a future release.",
-    "title": "SubForge"
+    "title": "SubForge",
+    "reloadPage": "Reload page"
   },
   "nav": {
     "home": "Home",
@@ -1061,7 +1062,12 @@
     "muxMoveUp": "Move up",
     "muxMoveDown": "Move down",
     "muxLanguagePlaceholder": "ara",
-    "muxNamePlaceholder": "Track name (optional)"
+    "muxNamePlaceholder": "Track name (optional)",
+    "collapseSection": "Collapse section",
+    "muxCpuPercent": "CPU limit %",
+    "muxCpuPercentHint": "10–100% of processor cores",
+    "muxNoGpu": "No supported GPU detected",
+    "muxUseGpu": "Use GPU encoder (NVENC)"
   },
   "video": {
     "playPause": "Play / Pause",

@@ -46,6 +46,7 @@ import TranslateView from "./TranslateView.vue";
 import TranscribeView from "./TranscribeView.vue";
 import MuxDialog from "../components/editor/MuxDialog.vue";
 import MediaInfoDialog from "../components/editor/MediaInfoDialog.vue";
+import ContextMenu from "../components/ContextMenu.vue";
 import type { MuxStartPayload } from "../components/editor/mux";
 
 const { t } = useI18n();
@@ -94,6 +95,8 @@ const panels = reactive({
   markers: true,
 });
 const mediaInfoOpen = ref(false);
+const collapsed = reactive({ sync: false, chapters: false });
+const videoMenu = ref<{ x: number; y: number } | null>(null);
 
 const cleanHits = ref<
   Array<{
@@ -532,6 +535,28 @@ async function chooseOverlayTrack(value: string): Promise<void> {
   showOverlay.value = true;
   if (value === "file") return;
   await changeSubtitle(value);
+}
+
+function openVideoContextMenu(event: MouseEvent): void {
+  videoMenu.value = { x: event.clientX, y: event.clientY };
+}
+
+const videoMenuItems = computed(() => [
+  { id: "play", label: video.value && !video.value.paused ? t("editor.pause") : t("editor.play") },
+  { id: "mute", label: muted.value ? t("editor.unmute") : t("editor.mute") },
+  { id: "overlay", label: t("editor.overlayHint") },
+  { id: "info", label: t("editor.mediaInfo") },
+  { id: "external", label: t("editor.openExternalPlayer"), disabled: !editor.videoPath },
+  { id: "fullscreen", label: t("editor.fullscreen") },
+]);
+
+function selectVideoMenu(id: string): void {
+  if (id === "play") togglePlay();
+  else if (id === "mute") toggleMute();
+  else if (id === "overlay") showOverlay.value = !showOverlay.value;
+  else if (id === "info") mediaInfoOpen.value = true;
+  else if (id === "external") void openInPlayer();
+  else if (id === "fullscreen") toggleFullscreen();
 }
 
 function commitTime(cue: EditorCue, edge: "start" | "end", event: Event): void {
@@ -1600,7 +1625,11 @@ watch(
               @pointermove="onVideoPointerMove"
 
             >
-            <div class="video-frame relative overflow-hidden rounded-lg border border-border bg-black" :style="videoFrameStyle">
+            <div
+              class="video-frame relative overflow-hidden rounded-lg border border-border bg-black"
+              :style="videoFrameStyle"
+              @contextmenu.prevent.stop="openVideoContextMenu"
+            >
               <video
                 v-if="videoSrc && canRenderVideo"
                 ref="video"
@@ -1960,8 +1989,13 @@ watch(
 
             <!-- Manual sync -->
             <div v-if="panels.sync" class="rounded-lg border border-border bg-bg-secondary p-3">
-              <h2 class="mb-2 text-sm font-semibold text-text-primary">{{ t("editor.sync") }}</h2>
-              <div class="flex flex-wrap items-center gap-1.5">
+              <div class="mb-2 flex items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.sync") }}</h2>
+                <button class="editor-tool !h-7 !px-1" :title="t('editor.collapseSection')" @click="collapsed.sync = !collapsed.sync">
+                  <ChevronDown class="h-3.5 w-3.5 transition-transform" :class="{ '-rotate-90': collapsed.sync }" />
+                </button>
+              </div>
+              <div v-show="!collapsed.sync" class="flex flex-wrap items-center gap-1.5">
                 <button class="editor-secondary" @click="nudge(-100)">−100ms</button>
                 <button class="editor-secondary" @click="nudge(-10)">−10ms</button>
                 <input v-model.number="offsetMs" type="number" class="w-24 rounded border border-border bg-bg-primary px-2 py-1 text-xs text-text-primary" dir="ltr" />
@@ -1969,22 +2003,27 @@ watch(
                 <button class="editor-secondary" @click="nudge(100)">+100ms</button>
                 <button class="editor-primary" @click="applyOffset">{{ t("editor.apply") }}</button>
               </div>
-              <p class="mt-2 text-[11px] text-text-muted">{{ t("editor.syncHint") }}</p>
+              <p v-show="!collapsed.sync" class="mt-2 text-[11px] text-text-muted">{{ t("editor.syncHint") }}</p>
             </div>
 
             <!-- Chapters -->
             <div v-if="panels.chapters" class="rounded-lg border border-border bg-bg-secondary p-3">
               <div class="mb-2 flex items-center justify-between gap-2">
                 <h2 class="text-sm font-semibold text-text-primary">{{ t("editor.chapters") }}</h2>
-                <button class="editor-tool !h-7" :disabled="!editor.videoPath" @click="addChapter">
-                  <Plus class="h-3.5 w-3.5" /> {{ t("editor.addChapter") }}
-                </button>
+                <div class="flex items-center gap-1">
+                  <button class="editor-tool !h-7" :disabled="!editor.videoPath" @click="addChapter">
+                    <Plus class="h-3.5 w-3.5" /> {{ t("editor.addChapter") }}
+                  </button>
+                  <button class="editor-tool !h-7 !px-1" :title="t('editor.collapseSection')" @click="collapsed.chapters = !collapsed.chapters">
+                    <ChevronDown class="h-3.5 w-3.5 transition-transform" :class="{ '-rotate-90': collapsed.chapters }" />
+                  </button>
+                </div>
               </div>
-              <div class="mb-2 flex flex-wrap gap-1.5">
+              <div v-show="!collapsed.chapters" class="mb-2 flex flex-wrap gap-1.5">
                 <button class="editor-secondary" @click="applyChapterTemplate('episode')">{{ t("editor.chapterTemplateEpisode") }}</button>
                 <button class="editor-secondary" @click="applyChapterTemplate('movie')">{{ t("editor.chapterTemplateMovie") }}</button>
               </div>
-              <div v-if="editor.chapters.length" class="max-h-56 space-y-1 overflow-auto">
+              <div v-if="editor.chapters.length" v-show="!collapsed.chapters" class="max-h-56 space-y-1 overflow-auto">
                 <div v-for="chapter in editor.chapters" :key="chapter.id" class="rounded border border-border/60 p-1">
                   <div class="flex items-center gap-1.5">
                     <input
@@ -2045,6 +2084,15 @@ watch(
     </template>
 
     <MediaInfoDialog v-if="mediaInfoOpen" @close="mediaInfoOpen = false" />
+
+    <ContextMenu
+      v-if="videoMenu"
+      :x="videoMenu.x"
+      :y="videoMenu.y"
+      :items="videoMenuItems"
+      @select="selectVideoMenu"
+      @close="videoMenu = null"
+    />
 
     <MuxDialog
       v-if="muxDialogOpen"

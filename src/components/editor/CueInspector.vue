@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-vue-next";
+import { ChevronDown, ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-vue-next";
 import { useEditorStore } from "../../stores/editorStore";
 
 const { t } = useI18n();
 const editor = useEditorStore();
 const textArea = ref<HTMLTextAreaElement | null>(null);
+const collapsed = ref(false);
 const cue = computed(() => editor.selectedCue);
 const cueIndex = computed(() =>
   cue.value ? editor.cues.findIndex((item) => item.id === cue.value?.id) + 1 : 0
@@ -98,7 +99,7 @@ function remove(): void {
       </div>
     </div>
 
-    <div v-if="cue" class="space-y-2">
+    <div v-if="cue" v-show="!collapsed" class="space-y-2">
       <div class="flex flex-wrap items-center gap-1.5 text-[10px] text-text-muted">
         <span class="inline-flex min-w-0 items-center gap-1">
           <span class="shrink-0">{{ t("editor.start") }}</span>
@@ -111,6 +112,9 @@ function remove(): void {
         <button class="editor-secondary min-w-0 max-w-full truncate" @click="editor.setCueFromPlayhead(cue.id, 'start')">{{ t("editor.startAtPlayhead") }}</button>
         <button class="editor-secondary min-w-0 max-w-full truncate" @click="editor.setCueFromPlayhead(cue.id, 'end')">{{ t("editor.endAtPlayhead") }}</button>
         <button class="editor-tool ms-auto !h-7 !px-1 text-error" @click="remove"><Trash2 class="h-3.5 w-3.5" /></button>
+        <button class="editor-tool !h-7 !px-1" :title="t('editor.collapseSection')" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
+          <ChevronDown class="h-3.5 w-3.5 transition-transform" :class="{ '-rotate-90': collapsed }" />
+        </button>
       </div>
       <textarea
         ref="textArea"
@@ -131,7 +135,7 @@ function remove(): void {
         </button>
       </div>
     </div>
-    <p v-else class="text-[11px] text-text-muted">{{ t("editor.selectCueHint") }}</p>
+    <p v-else v-show="!collapsed" class="text-[11px] text-text-muted">{{ t("editor.selectCueHint") }}</p>
   </div>
 </template>
 

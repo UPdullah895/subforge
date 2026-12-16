@@ -99,6 +99,7 @@ pub fn run() {
             subtitle_cmds::extract_subtitle,
             subtitle_cmds::extract_all_subtitles,
             subtitle_cmds::merge_subtitle_into_video,
+            mux_cmds::mux_capabilities,
             mux_cmds::mux_video_advanced,
             subtitle_cmds::remove_subtitle_tracks,
             subtitle_cmds::convert_subtitle_format,

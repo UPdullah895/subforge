@@ -21,6 +21,19 @@ pub struct MuxCompress {
     pub preset: String,
     /// 0 = let ffmpeg pick; otherwise cap encoder/decoder threads.
     pub threads: u32,
+    #[serde(default)]
+    pub use_gpu: bool,
+    /// Cap ffmpeg to this percentage of the CPU cores (10..=100).
+    #[serde(default)]
+    pub cpu_percent: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MuxCapabilities {
+    pub cpu_cores: u32,
+    pub gpu_name: Option<String>,
+    pub encoders: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -192,35 +205,69 @@ fn build_ffmpeg_args(req: &MuxRequest) -> Vec<String> {
 
     let compress = req.compress.clone().unwrap_or_default();
     if compress.enabled {
-        let encoder = if compress.encoder.eq_ignore_ascii_case("h265")
-            || compress.encoder.eq_ignore_ascii_case("hevc")
-        {
+        let kind = compress.encoder.to_ascii_lowercase();
+        let is_av1 = kind == "av1";
+        let is_hevc = kind == "h265" || kind == "hevc";
+        let gpu_ok = compress.use_gpu && detect_gpu_name().is_some();
+        let encoder = if gpu_ok {
+            if is_av1 { "av1_nvenc" } else if is_hevc { "hevc_nvenc" } else { "h264_nvenc" }
+        } else if is_av1 {
+            "libsvtav1"
+        } else if is_hevc {
             "libx265"
         } else {
             "libx264"
         };
-        let crf = compress.crf.clamp(0, 35);
+        let crf = compress.crf.clamp(0, 40);
         let preset = match compress.preset.as_str() {
             "ultrafast" | "superfast" | "veryfast" | "faster" | "fast" | "medium"
             | "slow" | "slower" | "veryslow" | "placebo" => compress.preset.as_str(),
             _ => "medium",
         };
-        args.extend([
-            "-c:v".into(),
-            encoder.into(),
-            "-crf".into(),
-            crf.to_string(),
-            "-preset".into(),
-            preset.into(),
-        ]);
-        if encoder == "libx265" {
-            args.extend(["-tag:v".into(), "hvc1".into()]);
+        args.extend(["-c:v".into(), encoder.into()]);
+        if gpu_ok {
+            args.extend([
+                "-rc".into(), "vbr".into(),
+                "-cq".into(), crf.to_string(),
+                "-b:v".into(), "0".into(),
+                "-preset".into(), match preset {
+                    "slow" | "slower" | "veryslow" => "p6",
+                    "fast" | "faster" | "veryfast" | "superfast" | "ultrafast" => "p3",
+                    _ => "p4",
+                }.into(),
+            ]);
+        } else if is_av1 {
+            args.extend([
+                "-crf".into(), crf.to_string(),
+                "-preset".into(), match preset {
+                    "slow" | "slower" | "veryslow" => "4",
+                    "fast" | "faster" | "veryfast" | "superfast" | "ultrafast" => "10",
+                    _ => "6",
+                }.into(),
+            ]);
+        } else {
+            args.extend([
+                "-crf".into(), crf.to_string(),
+                "-preset".into(), preset.into(),
+            ]);
+            if encoder == "libx265" {
+                args.extend(["-tag:v".into(), "hvc1".into()]);
+            }
         }
     } else {
         args.extend(["-c:v".into(), "copy".into()]);
     }
 
-    if let Some(threads) = clamp_threads(compress.threads) {
+    let cpu_threads = if compress.cpu_percent > 0 {
+        let cores = std::thread::available_parallelism()
+            .map(|value| value.get() as u32)
+            .unwrap_or(4);
+        let pct = compress.cpu_percent.clamp(10, 100);
+        Some((cores * pct + 99) / 100)
+    } else {
+        None
+    };
+    if let Some(threads) = clamp_threads(compress.threads).or_else(|| cpu_threads.map(|v| v.to_string())) {
         args.extend(["-threads".into(), threads]);
     }
 
@@ -303,6 +350,68 @@ async fn run_ffmpeg_mux(
     Ok(())
 }
 
+fn detect_gpu_name() -> Option<String> {
+    let output = std::process::Command::new("nvidia-smi")
+        .args(["--query-gpu=name", "--format=csv,noheader"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(str::to_string)
+}
+
+fn detect_ffmpeg_encoders() -> Vec<String> {
+    let known = [
+        "libx264", "libx265", "libsvtav1", "librav1e", "libaom-av1",
+        "h264_nvenc", "hevc_nvenc", "av1_nvenc",
+        "h264_qsv", "hevc_qsv", "av1_qsv",
+        "h264_vaapi", "hevc_vaapi", "av1_vaapi",
+        "h264_amf", "hevc_amf", "av1_amf",
+    ];
+    let Ok(ffmpeg) = resolve(ToolId::Ffmpeg, &tool_paths()) else {
+        return Vec::new();
+    };
+    let Ok(output) = std::process::Command::new(&ffmpeg.path)
+        .args(["-hide_banner", "-encoders"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut found = Vec::new();
+    for line in text.lines() {
+        let name = line.split_whitespace().nth(1).unwrap_or_default();
+        if known.contains(&name) && !found.contains(&name.to_string()) {
+            found.push(name.to_string());
+        }
+    }
+    found
+}
+
+#[tauri::command]
+pub async fn mux_capabilities() -> Result<MuxCapabilities, String> {
+    let cpu_cores = std::thread::available_parallelism()
+        .map(|value| value.get() as u32)
+        .unwrap_or(4);
+    let gpu_name = tokio::task::spawn_blocking(detect_gpu_name)
+        .await
+        .ok()
+        .flatten();
+    let encoders = tokio::task::spawn_blocking(detect_ffmpeg_encoders)
+        .await
+        .unwrap_or_default();
+    Ok(MuxCapabilities {
+        cpu_cores,
+        gpu_name,
+        encoders,
+    })
+}
+
 #[tauri::command]
 pub async fn mux_video_advanced(
     app: AppHandle,
@@ -310,6 +419,14 @@ pub async fn mux_video_advanced(
     controls: State<'_, JobControlRegistry>,
     request: MuxRequest,
 ) -> Result<String, String> {
+    if let Some(compress) = request.compress.as_ref() {
+        if compress.enabled && compress.encoder.eq_ignore_ascii_case("av2") {
+            return Err(
+                "AV2 is not available: this FFmpeg build has no AV2 encoder yet. Use AV1, HEVC or H.264."
+                    .to_string(),
+            );
+        }
+    }
     let job_id = format!("mux-{}", uuid::Uuid::new_v4());
 
     {
@@ -510,6 +627,8 @@ mod tests {
             crf: 24,
             preset: "slow".into(),
             threads: 2,
+            use_gpu: false,
+            cpu_percent: 0,
         })));
         let joined = args.join(" ");
         assert!(joined.contains("-c:v libx265"));

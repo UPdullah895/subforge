@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { FolderOpen, Loader2, Scissors, X } from "lucide-vue-next";
 import type { EditorStream } from "../../stores/editorStore";
 import { save as saveDialog } from "../../utils/dialog";
 
 import type { MuxStartPayload, MuxTrackSpec } from "./mux";
+import { apiInvoke } from "../../api/client";
 
 const { t } = useI18n();
 const props = defineProps<{
@@ -74,10 +75,20 @@ const tracks = ref<MuxTrackSpec[]>([
   },
 ]);
 const compressEnabled = ref(false);
-const encoder = ref<"h264" | "h265">("h264");
+const encoder = ref<"h264" | "h265" | "av1" | "av2">("h264");
 const crf = ref(22);
 const preset = ref("medium");
-const threads = ref(0);
+const useGpu = ref(false);
+const cpuPercent = ref(100);
+const capabilities = ref<{ cpuCores: number; gpuName: string | null; encoders: string[] } | null>(null);
+
+onMounted(async () => {
+  try {
+    capabilities.value = await apiInvoke("mux_capabilities");
+  } catch {
+    capabilities.value = null;
+  }
+});
 
 
 
@@ -142,7 +153,9 @@ const videoFactor = computed(() => {
   // Conservative CRF -> relative bitrate heuristic for a rough size preview.
   const table = encoder.value === "h265"
     ? [[18, 0.68], [20, 0.55], [22, 0.45], [24, 0.37], [26, 0.30], [28, 0.25], [32, 0.18]]
-    : [[16, 0.95], [18, 0.72], [20, 0.60], [22, 0.50], [24, 0.41], [26, 0.34], [30, 0.24]];
+    : encoder.value === "av1" || encoder.value === "av2"
+      ? [[20, 0.55], [24, 0.43], [28, 0.34], [32, 0.27], [36, 0.21], [40, 0.16]]
+      : [[16, 0.95], [18, 0.72], [20, 0.60], [22, 0.50], [24, 0.41], [26, 0.34], [30, 0.24]];
   const value = Math.max(0, Math.min(40, crf.value));
   let factor = table[table.length - 1][1];
   for (let i = 0; i < table.length - 1; i += 1) {
@@ -177,7 +190,9 @@ function start(): void {
       encoder: encoder.value,
       crf: crf.value,
       preset: preset.value,
-      threads: threads.value,
+      threads: 0,
+      useGpu: useGpu.value,
+      cpuPercent: cpuPercent.value,
     },
   });
 }
@@ -329,13 +344,24 @@ function close(): void {
             <button class="editor-secondary !py-1" :disabled="running" @click="applySuggestion('balanced')">{{ t("editor.muxSuggestBalanced") }}</button>
             <button class="editor-secondary !py-1" :disabled="running" @click="applySuggestion('small')">{{ t("editor.muxSuggestSmall") }}</button>
           </div>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-text-muted">
+            <span v-if="capabilities?.gpuName" class="text-success">GPU: {{ capabilities.gpuName }}</span>
+            <span v-else>{{ t("editor.muxNoGpu") }}</span>
+            <label v-if="capabilities?.gpuName" class="inline-flex cursor-pointer items-center gap-1.5 text-text-secondary">
+              <input v-model="useGpu" type="checkbox" :disabled="running" />
+              {{ t("editor.muxUseGpu") }}
+            </label>
+            <span v-if="capabilities">CPU: {{ capabilities.cpuCores }} cores</span>
+          </div>
 
           <div v-if="compressEnabled" class="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <label class="text-[11px] text-text-secondary">
               {{ t("editor.muxCodec") }}
               <select v-model="encoder" :disabled="running" class="mt-1 w-full rounded border border-border bg-bg-primary px-2 py-1 text-xs text-text-primary">
-                <option value="h264">H.264 (x264)</option>
-                <option value="h265">HEVC (x265)</option>
+                <option value="h264">H.264</option>
+                <option value="h265">HEVC</option>
+                <option value="av1">AV1 (SVT-AV1 / NVENC)</option>
+                <option value="av2" disabled>AV2 (no encoder yet)</option>
               </select>
             </label>
             <label class="text-[11px] text-text-secondary">
@@ -350,9 +376,9 @@ function close(): void {
               </select>
             </label>
             <label class="text-[11px] text-text-secondary">
-              {{ t("editor.muxThreads") }}
-              <input v-model.number="threads" type="number" min="0" max="64" :disabled="running" class="mt-1 w-full rounded border border-border bg-bg-primary px-2 py-1 text-xs text-text-primary" />
-              <small class="mt-0.5 block text-[9px] text-text-muted">{{ t("editor.muxThreadsHint") }}</small>
+              {{ t("editor.muxCpuPercent") }}
+              <input v-model.number="cpuPercent" type="number" min="10" max="100" :disabled="running" class="mt-1 w-full rounded border border-border bg-bg-primary px-2 py-1 text-xs text-text-primary" />
+              <small class="mt-0.5 block text-[9px] text-text-muted">{{ t("editor.muxCpuPercentHint") }}</small>
             </label>
           </div>
         </section>

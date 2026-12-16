@@ -2,7 +2,8 @@
   "app": {
     "comingSoon": "قريباً",
     "comingSoonHint": "هذه الميزة مخطط لها في إصدار قادم.",
-    "title": "SubForge"
+    "title": "SubForge",
+    "reloadPage": "إعادة تحميل الصفحة"
   },
   "nav": {
     "home": "الرئيسية",
@@ -1061,7 +1062,12 @@
     "muxMoveUp": "تحريك لأعلى",
     "muxMoveDown": "تحريك لأسفل",
     "muxLanguagePlaceholder": "ara",
-    "muxNamePlaceholder": "اسم المسار (اختياري)"
+    "muxNamePlaceholder": "اسم المسار (اختياري)",
+    "collapseSection": "طي القسم",
+    "muxCpuPercent": "حد المعالج %",
+    "muxCpuPercentHint": "10–100% من أنوية المعالج",
+    "muxNoGpu": "لم يتم اكتشاف كرت مدعوم",
+    "muxUseGpu": "استخدام ترميز الكرت (NVENC)"
   },
   "video": {
     "playPause": "تشغيل / إيقاف",

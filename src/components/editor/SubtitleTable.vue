@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Check, Save, Trash2 } from "lucide-vue-next";
+import { ChevronDown, Check, Save, Trash2 } from "lucide-vue-next";
 import { useEditorStore, type EditorCue } from "../../stores/editorStore";
 
 const props = defineProps<{
@@ -22,6 +22,7 @@ const selectedRows = ref<Set<string>>(new Set());
 const selectionAnchor = ref<string | null>(null);
 const rowMenu = ref<{ x: number; y: number } | null>(null);
 const page = ref(0);
+const collapsed = ref(false);
 const pageSize = 100;
 const pageCount = computed(() => Math.max(1, Math.ceil(editor.cues.length / pageSize)));
 const pageCues = computed(() =>
@@ -282,9 +283,12 @@ function onLanguageChange(event: Event): void {
           <Save class="h-3.5 w-3.5" />
           <span class="hidden sm:inline">{{ t("editor.saveAs") }}</span>
         </button>
+        <button class="editor-tool !px-1.5" :title="t('editor.collapseSection')" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
+          <ChevronDown class="h-3.5 w-3.5 transition-transform" :class="{ '-rotate-90': collapsed }" />
+        </button>
       </div>
     </div>
-    <div class="overflow-auto" :style="{ height: `${tableHeight ?? (compact ? 270 : 300)}px` }">
+    <div v-show="!collapsed" class="overflow-auto" :style="{ height: `${tableHeight ?? (compact ? 270 : 300)}px` }">
       <table class="w-full table-fixed border-collapse text-xs">
         <thead class="sticky top-0 z-10 bg-bg-tertiary text-[11px] text-text-muted">
           <tr>
@@ -351,7 +355,7 @@ function onLanguageChange(event: Event): void {
         </tbody>
       </table>
     </div>
-    <div v-if="pageCount > 1" class="flex items-center justify-between border-t border-border px-2 py-1 text-[10px] text-text-muted">
+    <div v-if="pageCount > 1" v-show="!collapsed" class="flex items-center justify-between border-t border-border px-2 py-1 text-[10px] text-text-muted">
       <button class="editor-secondary" :disabled="page === 0" @click="page = Math.max(0, page - 1)">‹</button>
       <span>{{ page + 1 }} / {{ pageCount }}</span>
       <button class="editor-secondary" :disabled="page >= pageCount - 1" @click="page = Math.min(pageCount - 1, page + 1)">›</button>

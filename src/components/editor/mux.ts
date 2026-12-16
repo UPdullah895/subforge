@@ -1,9 +1,11 @@
 export interface MuxCompressOptions {
   enabled: boolean;
-  encoder: "h264" | "h265";
+  encoder: "h264" | "h265" | "av1" | "av2";
   crf: number;
   preset: string;
   threads: number;
+  useGpu: boolean;
+  cpuPercent: number;
 }
 
 export interface MuxTrackSpec {
