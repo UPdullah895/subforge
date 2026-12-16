@@ -1096,8 +1096,7 @@ async function startMux(payload: MuxStartPayload): Promise<void> {
         language: subtitleLanguage.value ?? null,
         durationMs: editor.durationMs,
         videoStream: payload.videoStream,
-        audioStreams: payload.audioStreams,
-        subtitleStreams: payload.subtitleStreams,
+        tracks: payload.tracks,
         compress: payload.compress,
         chapters: editor.chapters.map((chapter) => ({
           startMs: chapter.timeMs,
@@ -2057,6 +2056,7 @@ watch(
       :bit-rate="editor.media.bitRate"
       :audio-streams="audioStreams"
       :subtitle-streams="subtitleStreams"
+      :subtitle-language="subtitleLanguage"
       :video-stream="editor.media.streams.find((stream) => stream.kind === 'video')?.index ?? null"
       :initial-output="muxDefaultOutput"
       :running="muxRunning"

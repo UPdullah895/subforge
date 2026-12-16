@@ -1048,7 +1048,20 @@
     "streamCodec": "Codec",
     "trackName": "Track name",
     "defaultTrack": "Default",
-    "panelMarkers": "Markers"
+    "panelMarkers": "Markers",
+    "muxTracks": "Tracks and properties",
+    "muxTracksHint": "Disable tracks you do not want, edit language and track name, choose the default track, then reorder with ↑/↓.",
+    "muxAllAudio": "All audio",
+    "muxNoAudio": "No audio",
+    "muxAllSubtitles": "All subtitles",
+    "muxNoSubtitles": "No subtitles",
+    "muxOrder": "Order",
+    "muxInclude": "Include",
+    "muxForced": "Forced",
+    "muxMoveUp": "Move up",
+    "muxMoveDown": "Move down",
+    "muxLanguagePlaceholder": "ara",
+    "muxNamePlaceholder": "Track name (optional)"
   },
   "video": {
     "playPause": "Play / Pause",

@@ -5,7 +5,7 @@ import { FolderOpen, Loader2, Scissors, X } from "lucide-vue-next";
 import type { EditorStream } from "../../stores/editorStore";
 import { save as saveDialog } from "../../utils/dialog";
 
-import type { MuxStartPayload } from "./mux";
+import type { MuxStartPayload, MuxTrackSpec } from "./mux";
 
 const { t } = useI18n();
 const props = defineProps<{
@@ -17,6 +17,7 @@ const props = defineProps<{
   bitRate?: number | null;
   audioStreams: EditorStream[];
   subtitleStreams: EditorStream[];
+  subtitleLanguage?: string | null;
   initialOutput: string;
   videoStream: number | null;
   running: boolean;
@@ -34,8 +35,44 @@ const emit = defineEmits<{
 }>();
 
 const outputPath = ref(props.initialOutput);
-const selectedAudio = ref<Set<number>>(new Set(props.audioStreams.map((s) => s.index)));
-const selectedSubs = ref<Set<number>>(new Set(props.subtitleStreams.map((s) => s.index)));
+const tracks = ref<MuxTrackSpec[]>([
+  ...props.audioStreams.map((stream) => ({
+    key: `audio-${stream.index}`,
+    source: "embedded" as const,
+    kind: "audio" as const,
+    index: stream.index,
+    codec: stream.codec,
+    enabled: true,
+    language: stream.language || "und",
+    name: stream.title || "",
+    default: stream.default,
+    forced: false,
+  })),
+  ...props.subtitleStreams.map((stream) => ({
+    key: `subtitle-${stream.index}`,
+    source: "embedded" as const,
+    kind: "subtitle" as const,
+    index: stream.index,
+    codec: stream.codec,
+    enabled: true,
+    language: stream.language || "und",
+    name: stream.title || "",
+    default: stream.default,
+    forced: false,
+  })),
+  {
+    key: "current-subtitle",
+    source: "current" as const,
+    kind: "subtitle" as const,
+    index: null,
+    codec: "subtitle",
+    enabled: true,
+    language: props.subtitleLanguage || "und",
+    name: "",
+    default: false,
+    forced: false,
+  },
+]);
 const compressEnabled = ref(false);
 const encoder = ref<"h264" | "h265">("h264");
 const crf = ref(22);
@@ -44,25 +81,19 @@ const threads = ref(0);
 
 
 
-function toggle(set: Set<number>, index: number): Set<number> {
-  const next = new Set(set);
-  if (next.has(index)) next.delete(index);
-  else next.add(index);
-  return next;
+function moveTrack(index: number, delta: number): void {
+  const target = index + delta;
+  if (target < 0 || target >= tracks.value.length) return;
+  const next = [...tracks.value];
+  const [item] = next.splice(index, 1);
+  next.splice(target, 0, item);
+  tracks.value = next;
 }
 
-function toggleAudio(index: number): void {
-  selectedAudio.value = toggle(selectedAudio.value, index);
-}
-function toggleSub(index: number): void {
-  selectedSubs.value = toggle(selectedSubs.value, index);
-}
-function selectAll(set: "audio" | "subs", on: boolean): void {
-  if (set === "audio") {
-    selectedAudio.value = on ? new Set(props.audioStreams.map((s) => s.index)) : new Set();
-  } else {
-    selectedSubs.value = on ? new Set(props.subtitleStreams.map((s) => s.index)) : new Set();
-  }
+function setAllTracks(kind: "audio" | "subtitle", enabled: boolean): void {
+  tracks.value = tracks.value.map((track) =>
+    track.kind === kind && track.source === "embedded" ? { ...track, enabled } : track
+  );
 }
 
 function applySuggestion(kind: "high" | "balanced" | "small"): void {
@@ -140,8 +171,7 @@ function start(): void {
   emit("start", {
     outputPath: outputPath.value.trim(),
     videoStream: props.videoStream,
-    audioStreams: Array.from(selectedAudio.value),
-    subtitleStreams: Array.from(selectedSubs.value),
+    tracks: tracks.value.map((track) => ({ ...track })),
     compress: {
       enabled: compressEnabled.value,
       encoder: encoder.value,
@@ -157,12 +187,6 @@ function close(): void {
   emit("close");
 }
 
-function streamLabel(stream: EditorStream): string {
-  const parts = [stream.language || "und", stream.codec];
-  if (stream.title) parts.push(stream.title);
-  if (stream.default) parts.push("default");
-  return parts.join(" · ");
-}
 </script>
 
 <template>
@@ -205,50 +229,90 @@ function streamLabel(stream: EditorStream): string {
           </div>
         </div>
 
-        <div class="grid gap-3 md:grid-cols-2">
-          <section class="rounded-lg border border-border bg-bg-secondary p-3">
-            <div class="mb-2 flex items-center justify-between gap-2">
-              <h3 class="text-xs font-semibold text-text-primary">{{ t("editor.muxAudio") }} ({{ selectedAudio.size }}/{{ audioStreams.length }})</h3>
-              <div class="flex gap-1 text-[10px]">
-                <button class="text-accent hover:underline" @click="selectAll('audio', true)">{{ t("editor.muxAll") }}</button>
-                <span class="text-text-muted">·</span>
-                <button class="text-accent hover:underline" @click="selectAll('audio', false)">{{ t("editor.muxNone") }}</button>
-              </div>
+        <section class="rounded-lg border border-border bg-bg-secondary p-3">
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-xs font-semibold text-text-primary">{{ t("editor.muxTracks") }} ({{ tracks.filter((track) => track.enabled).length }}/{{ tracks.length }})</h3>
+              <p class="mt-0.5 text-[10px] text-text-muted">{{ t("editor.muxTracksHint") }}</p>
             </div>
-            <p v-if="audioStreams.length === 0" class="text-[11px] text-text-muted">—</p>
-            <div class="max-h-40 space-y-1 overflow-y-auto pe-1">
-              <label v-for="stream in audioStreams" :key="stream.index" class="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-[11px] text-text-secondary hover:bg-bg-hover">
-                <input type="checkbox" class="accent-accent" :checked="selectedAudio.has(stream.index)" :disabled="running" @change="toggleAudio(stream.index)" />
-                <span class="font-mono text-text-muted">#{{ stream.index }}</span>
-                <span class="min-w-0 truncate">{{ streamLabel(stream) }}</span>
-              </label>
+            <div class="flex flex-wrap items-center gap-1 text-[10px]">
+              <button class="text-accent hover:underline" @click="setAllTracks('audio', true)">{{ t("editor.muxAllAudio") }}</button>
+              <span class="text-text-muted">·</span>
+              <button class="text-accent hover:underline" @click="setAllTracks('audio', false)">{{ t("editor.muxNoAudio") }}</button>
+              <span class="text-text-muted">|</span>
+              <button class="text-accent hover:underline" @click="setAllTracks('subtitle', true)">{{ t("editor.muxAllSubtitles") }}</button>
+              <span class="text-text-muted">·</span>
+              <button class="text-accent hover:underline" @click="setAllTracks('subtitle', false)">{{ t("editor.muxNoSubtitles") }}</button>
             </div>
-          </section>
-
-          <section class="rounded-lg border border-border bg-bg-secondary p-3">
-            <div class="mb-2 flex items-center justify-between gap-2">
-              <h3 class="text-xs font-semibold text-text-primary">{{ t("editor.muxSubtitles") }} ({{ selectedSubs.size }})</h3>
-              <div class="flex gap-1 text-[10px]">
-                <button class="text-accent hover:underline" @click="selectAll('subs', true)">{{ t("editor.muxAll") }}</button>
-                <span class="text-text-muted">·</span>
-                <button class="text-accent hover:underline" @click="selectAll('subs', false)">{{ t("editor.muxNone") }}</button>
-              </div>
-            </div>
-            <p class="mb-2 flex items-center gap-2 rounded bg-accent/10 px-2 py-1 text-[11px] text-accent">
-              <span class="shrink-0">✓</span>
-              <span class="min-w-0 truncate" dir="auto">{{ subtitleName }}</span>
-              <span class="ms-auto shrink-0 text-[9px]">{{ t("editor.muxCurrentSub") }}</span>
-            </p>
-            <p v-if="subtitleStreams.length === 0" class="text-[11px] text-text-muted">{{ t("editor.muxNoEmbeddedSubs") }}</p>
-            <div class="max-h-40 space-y-1 overflow-y-auto pe-1">
-              <label v-for="stream in subtitleStreams" :key="stream.index" class="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-[11px] text-text-secondary hover:bg-bg-hover">
-                <input type="checkbox" class="accent-accent" :checked="selectedSubs.has(stream.index)" :disabled="running" @change="toggleSub(stream.index)" />
-                <span class="font-mono text-text-muted">#{{ stream.index }}</span>
-                <span class="min-w-0 truncate">{{ streamLabel(stream) }}</span>
-              </label>
-            </div>
-          </section>
-        </div>
+          </div>
+          <div class="overflow-x-auto rounded-md border border-border bg-bg-primary">
+            <table class="w-full min-w-[760px] text-[11px]">
+              <thead class="border-b border-border text-text-muted">
+                <tr>
+                  <th class="px-2 py-1.5 text-start font-medium">{{ t("editor.muxOrder") }}</th>
+                  <th class="px-2 py-1.5 text-start font-medium">{{ t("editor.streamType") }}</th>
+                  <th class="px-2 py-1.5 text-start font-medium">{{ t("editor.streamCodec") }}</th>
+                  <th class="px-2 py-1.5 text-center font-medium">{{ t("editor.muxInclude") }}</th>
+                  <th class="px-2 py-1.5 text-start font-medium">{{ t("editor.language") }}</th>
+                  <th class="px-2 py-1.5 text-start font-medium">{{ t("editor.trackName") }}</th>
+                  <th class="px-2 py-1.5 text-center font-medium">{{ t("editor.defaultTrack") }}</th>
+                  <th class="px-2 py-1.5 text-center font-medium">{{ t("editor.muxForced") }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(track, index) in tracks" :key="track.key" class="border-b border-border/60 last:border-0" :class="{ 'opacity-45': !track.enabled }">
+                  <td class="px-1 py-1">
+                    <div class="flex items-center gap-0.5">
+                      <span class="w-5 font-mono text-text-muted">{{ index + 1 }}</span>
+                      <button class="rounded p-0.5 text-text-muted hover:bg-bg-hover hover:text-text-primary disabled:opacity-20" :disabled="running || index === 0" :title="t('editor.muxMoveUp')" @click="moveTrack(index, -1)">↑</button>
+                      <button class="rounded p-0.5 text-text-muted hover:bg-bg-hover hover:text-text-primary disabled:opacity-20" :disabled="running || index === tracks.length - 1" :title="t('editor.muxMoveDown')" @click="moveTrack(index, 1)">↓</button>
+                    </div>
+                  </td>
+                  <td class="px-2 py-1">
+                    <span class="rounded bg-bg-secondary px-1.5 py-0.5 text-[10px] text-text-secondary">
+                      {{ track.source === "current" ? t("editor.muxCurrentSub") : t(track.kind === "audio" ? "editor.muxAudio" : "editor.muxSubtitles") }}
+                    </span>
+                  </td>
+                  <td class="px-2 py-1 font-mono text-[10px] text-text-muted">
+                    {{ track.source === "current" ? "sidecar" : `#${track.index} · ${track.codec}` }}
+                  </td>
+                  <td class="px-2 py-1 text-center">
+                    <input v-model="track.enabled" type="checkbox" :disabled="running" :data-testid="`mux-track-enabled-${track.key}`" />
+                  </td>
+                  <td class="px-1 py-1">
+                    <input
+                      v-model="track.language"
+                      :disabled="running || !track.enabled"
+                      list="mux-language-codes"
+                      :placeholder="t('editor.muxLanguagePlaceholder')"
+                      :data-testid="`mux-track-language-${track.key}`"
+                      class="w-20 rounded border border-border bg-bg-primary px-1.5 py-1 font-mono text-[11px] text-text-primary outline-none focus:border-accent disabled:opacity-50"
+                    />
+                  </td>
+                  <td class="px-1 py-1">
+                    <input
+                      v-model="track.name"
+                      :disabled="running || !track.enabled"
+                      :placeholder="t('editor.muxNamePlaceholder')"
+                      :data-testid="`mux-track-name-${track.key}`"
+                      class="w-full min-w-32 rounded border border-border bg-bg-primary px-1.5 py-1 text-[11px] text-text-primary outline-none focus:border-accent disabled:opacity-50"
+                      dir="auto"
+                    />
+                  </td>
+                  <td class="px-2 py-1 text-center">
+                    <input v-model="track.default" type="checkbox" :disabled="running || !track.enabled" :data-testid="`mux-track-default-${track.key}`" />
+                  </td>
+                  <td class="px-2 py-1 text-center">
+                    <input v-model="track.forced" type="checkbox" :disabled="running || !track.enabled || track.kind === 'audio'" :data-testid="`mux-track-forced-${track.key}`" />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <datalist id="mux-language-codes">
+            <option v-for="code in ['ara', 'eng', 'fre', 'ger', 'spa', 'ita', 'por', 'tur', 'rus', 'jpn', 'kor', 'chi', 'hin', 'urd', 'per']" :key="code" :value="code" />
+          </datalist>
+        </section>
 
         <section class="space-y-3 rounded-lg border border-border bg-bg-secondary p-3">
           <label class="flex items-start gap-2 text-xs font-medium text-text-primary">

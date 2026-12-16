@@ -6,10 +6,22 @@ export interface MuxCompressOptions {
   threads: number;
 }
 
+export interface MuxTrackSpec {
+  key: string;
+  source: "embedded" | "current";
+  kind: "audio" | "subtitle";
+  index: number | null;
+  codec: string;
+  enabled: boolean;
+  language: string;
+  name: string;
+  default: boolean;
+  forced: boolean;
+}
+
 export interface MuxStartPayload {
   outputPath: string;
   videoStream: number | null;
-  audioStreams: number[];
-  subtitleStreams: number[];
+  tracks: MuxTrackSpec[];
   compress: MuxCompressOptions;
 }

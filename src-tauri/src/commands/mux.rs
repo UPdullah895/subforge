@@ -25,6 +25,24 @@ pub struct MuxCompress {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MuxTrackSpec {
+    pub key: String,
+    /// `embedded` (a source stream) or `current` (the edited subtitle file).
+    pub source: String,
+    /// `audio` or `subtitle`.
+    pub kind: String,
+    pub index: Option<usize>,
+    #[serde(default)]
+    pub codec: String,
+    pub enabled: bool,
+    pub language: String,
+    pub name: String,
+    pub default: bool,
+    pub forced: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MuxRequest {
     pub video_path: String,
     pub subtitle_path: String,
@@ -32,10 +50,8 @@ pub struct MuxRequest {
     pub language: Option<String>,
     pub duration_ms: i64,
     pub video_stream: Option<usize>,
-    /// `None` keeps all audio streams; `Some([])` removes audio.
-    pub audio_streams: Option<Vec<usize>>,
-    /// Embedded subtitle streams to keep. `None` keeps all embedded ones.
-    pub subtitle_streams: Option<Vec<usize>>,
+    #[serde(default)]
+    pub tracks: Vec<MuxTrackSpec>,
     #[serde(default)]
     pub compress: Option<MuxCompress>,
     #[serde(default)]
@@ -54,36 +70,51 @@ fn clamp_threads(value: u32) -> Option<String> {
     (1..=256).contains(&value).then(|| value.to_string())
 }
 
-fn audio_args(streams: &Option<Vec<usize>>) -> Vec<String> {
-    let mut args = Vec::new();
-    match streams {
-        Some(list) if list.is_empty() => args.push("-an".to_string()),
-        Some(list) => {
-            for index in list {
-                args.push("-map".to_string());
-                args.push(format!("0:{index}"));
-            }
-        }
-        None => {
-            args.push("-map".to_string());
-            args.push("0:a?".to_string());
-        }
+fn clean_language(value: &str) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        "und".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn track_map(source: &str, index: Option<usize>) -> String {
+    if source == "current" {
+        "1:0".to_string()
+    } else {
+        format!("0:{}", index.unwrap_or(0))
+    }
+}
+
+fn metadata_args(kind: &str, output_index: usize, language: &str, name: &str) -> Vec<String> {
+    let short = if kind == "audio" { "a" } else { "s" };
+    let mut args = vec![
+        format!("-metadata:s:{short}:{output_index}"),
+        format!("language={}", clean_language(language)),
+    ];
+    if !name.trim().is_empty() {
+        args.push(format!("-metadata:s:{short}:{output_index}"));
+        args.push(format!("title={}", name.trim()));
     }
     args
 }
 
-fn embedded_subtitle_args(streams: &Option<Vec<usize>>) -> (Vec<String>, usize) {
-    let mut args = Vec::new();
-    match streams {
-        Some(list) => {
-            for index in list {
-                args.push("-map".to_string());
-                args.push(format!("0:{index}"));
-            }
-            (args, list.len())
-        }
-        None => (args, 0),
+fn disposition_args(kind: &str, output_index: usize, default: bool, forced: bool) -> Vec<String> {
+    let short = if kind == "audio" { "a" } else { "s" };
+    let mut flags = Vec::new();
+    if default {
+        flags.push("default");
     }
+    if forced && kind != "audio" {
+        flags.push("forced");
+    }
+    let value = if flags.is_empty() {
+        "0".to_string()
+    } else {
+        flags.join("+")
+    };
+    vec![format!("-disposition:{short}:{output_index}"), value]
 }
 
 fn build_ffmpeg_args(req: &MuxRequest) -> Vec<String> {
@@ -99,19 +130,41 @@ fn build_ffmpeg_args(req: &MuxRequest) -> Vec<String> {
         req.video_path.clone(),
         "-i".into(),
         req.subtitle_path.clone(),
+        "-map".into(),
+        format!("0:{}", req.video_stream.unwrap_or(0)),
     ];
 
-    // Video: first video stream by default, or the exact ffprobe index.
-    args.push("-map".into());
-    args.push(format!("0:{}", req.video_stream.unwrap_or(0)));
+    let selected: Vec<&MuxTrackSpec> = req.tracks.iter().filter(|track| track.enabled).collect();
+    let mut audio_count = 0usize;
+    let mut subtitle_count = 0usize;
+    let mut current_subtitle_index: Option<usize> = None;
+    let mut track_metadata: Vec<String> = Vec::new();
+    let mut dispositions: Vec<String> = Vec::new();
 
-    args.extend(audio_args(&req.audio_streams));
-
-    let (mut subtitle_maps, embedded_count) = embedded_subtitle_args(&req.subtitle_streams);
-    // The currently edited subtitle is always included as a new track.
-    subtitle_maps.push("-map".into());
-    subtitle_maps.push("1:0".into());
-    args.extend(subtitle_maps);
+    for track in selected {
+        args.push("-map".into());
+        args.push(track_map(&track.source, track.index));
+        let is_audio = track.kind == "audio";
+        let output_index = if is_audio {
+            let value = audio_count;
+            audio_count += 1;
+            value
+        } else {
+            let value = subtitle_count;
+            subtitle_count += 1;
+            if track.source == "current" {
+                current_subtitle_index = Some(value);
+            }
+            value
+        };
+        let language = if track.source == "current" && track.language.trim().is_empty() {
+            req.language.as_deref().unwrap_or("und")
+        } else {
+            track.language.as_str()
+        };
+        track_metadata.extend(metadata_args(&track.kind, output_index, language, &track.name));
+        dispositions.extend(disposition_args(&track.kind, output_index, track.default, track.forced));
+    }
 
     args.extend([
         "-map_metadata".into(),
@@ -120,13 +173,22 @@ fn build_ffmpeg_args(req: &MuxRequest) -> Vec<String> {
         "0".into(),
         "-max_muxing_queue_size".into(),
         "2048".into(),
-        "-c:a".into(),
-        "copy".into(),
-        "-c:s".into(),
-        "copy".into(),
-        "-c:s:".to_string() + &embedded_count.to_string(),
-        "srt".into(),
     ]);
+    if audio_count == 0 {
+        args.push("-an".into());
+    } else {
+        args.extend(["-c:a".into(), "copy".into()]);
+    }
+    if subtitle_count == 0 {
+        args.push("-sn".into());
+    } else {
+        args.extend(["-c:s".into(), "copy".into()]);
+        if let Some(index) = current_subtitle_index {
+            args.extend([format!("-c:s:{index}"), "srt".into()]);
+        }
+    }
+    args.extend(track_metadata);
+    args.extend(dispositions);
 
     let compress = req.compress.clone().unwrap_or_default();
     if compress.enabled {
@@ -161,17 +223,6 @@ fn build_ffmpeg_args(req: &MuxRequest) -> Vec<String> {
     if let Some(threads) = clamp_threads(compress.threads) {
         args.extend(["-threads".into(), threads]);
     }
-
-    let lang = req
-        .language
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or("und");
-    args.extend([
-        format!("-metadata:s:s:{embedded_count}"),
-        format!("language={lang}"),
-    ]);
 
     args.push(req.output_path.clone());
     args
@@ -390,6 +441,21 @@ fn _command_error_used(error: CommandError) -> String {
 mod tests {
     use super::*;
 
+    fn track(key: &str, source: &str, kind: &str, index: Option<usize>) -> MuxTrackSpec {
+        MuxTrackSpec {
+            key: key.into(),
+            source: source.into(),
+            kind: kind.into(),
+            index,
+            codec: "aac".into(),
+            enabled: true,
+            language: if kind == "audio" { "eng".into() } else { "ara".into() },
+            name: String::new(),
+            default: false,
+            forced: false,
+        }
+    }
+
     fn request(compress: Option<MuxCompress>) -> MuxRequest {
         MuxRequest {
             video_path: "/tmp/in.mkv".into(),
@@ -398,25 +464,42 @@ mod tests {
             language: Some("ar".into()),
             duration_ms: 10_000,
             video_stream: Some(0),
-            audio_streams: Some(vec![1]),
-            subtitle_streams: Some(vec![3]),
+            tracks: vec![
+                track("audio-1", "embedded", "audio", Some(1)),
+                track("current-subtitle", "current", "subtitle", None),
+            ],
             compress,
             chapters: vec![],
         }
     }
 
     #[test]
-    fn mux_args_select_tracks_and_copy_video() {
-        let args = build_ffmpeg_args(&request(None));
+    fn mux_args_keep_selected_tracks_in_order_with_metadata() {
+        let mut req = request(None);
+        req.tracks[0].name = "English".into();
+        req.tracks[0].default = true;
+        req.tracks[1].forced = true;
+        let args = build_ffmpeg_args(&req);
         let joined = args.join(" ");
         assert!(joined.contains("-map 0:0"));
         assert!(joined.contains("-map 0:1"));
-        assert!(joined.contains("-map 0:3"));
         assert!(joined.contains("-map 1:0"));
         assert!(joined.contains("-c:v copy"));
-        assert!(joined.contains("-c:s:1 srt"));
-        assert!(joined.contains("-metadata:s:s:1 language=ar"));
-        assert!(!joined.contains("libx264"));
+        assert!(joined.contains("-metadata:s:a:0 language=eng"));
+        assert!(joined.contains("-metadata:s:a:0 title=English"));
+        assert!(joined.contains("-disposition:a:0 default"));
+        assert!(joined.contains("-disposition:s:0 forced"));
+        assert!(joined.contains("-c:s:0 srt"));
+    }
+
+    #[test]
+    fn mux_args_drop_disabled_tracks_and_audio() {
+        let mut req = request(None);
+        req.tracks[0].enabled = false;
+        let joined = build_ffmpeg_args(&req).join(" ");
+        assert!(joined.contains("-an"));
+        assert!(!joined.contains("-map 0:1"));
+        assert!(joined.contains("-map 1:0"));
     }
 
     #[test]
@@ -433,18 +516,5 @@ mod tests {
         assert!(joined.contains("-crf 24"));
         assert!(joined.contains("-preset slow"));
         assert!(joined.contains("-threads 2"));
-    }
-
-    #[test]
-    fn mux_args_drop_audio_and_embedded_subtitles() {
-        let mut req = request(None);
-        req.audio_streams = Some(vec![]);
-        req.subtitle_streams = Some(vec![]);
-        let args = build_ffmpeg_args(&req);
-        let joined = args.join(" ");
-        assert!(joined.contains("-an"));
-        assert!(!joined.contains("-map 0:1"));
-        assert!(joined.contains("-map 1:0"));
-        assert!(joined.contains("-c:s:0 srt"));
     }
 }

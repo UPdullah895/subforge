@@ -1048,7 +1048,20 @@
     "streamCodec": "الترميز",
     "trackName": "اسم المسار",
     "defaultTrack": "افتراضي",
-    "panelMarkers": "علامات Marker"
+    "panelMarkers": "علامات Marker",
+    "muxTracks": "المسارات والخصائص",
+    "muxTracksHint": "أوقف المسارات التي لا تريدها، عدّل اللغة واسم المسار، اختر المسار الافتراضي، ثم أعد الترتيب بـ↑/↓.",
+    "muxAllAudio": "كل الصوت",
+    "muxNoAudio": "بلا صوت",
+    "muxAllSubtitles": "كل الترجمات",
+    "muxNoSubtitles": "بلا ترجمات",
+    "muxOrder": "الترتيب",
+    "muxInclude": "إدراج",
+    "muxForced": "إجباري",
+    "muxMoveUp": "تحريك لأعلى",
+    "muxMoveDown": "تحريك لأسفل",
+    "muxLanguagePlaceholder": "ara",
+    "muxNamePlaceholder": "اسم المسار (اختياري)"
   },
   "video": {
     "playPause": "تشغيل / إيقاف",
