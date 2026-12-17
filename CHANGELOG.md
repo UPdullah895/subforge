@@ -3,6 +3,20 @@
 All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+## [0.5.0] - 2026-12-17
+
+### Added
+- Subtitle track properties panel and full track table in the editor.
+- Merge presets, attachment preservation, timed splitting, pause/resume and idle start.
+- GPU/NVENC, AV1 and CPU-percent controls; metadata-only edit with mkvpropedit.
+- Batch video preview player, drag-and-drop videos/subtitles, per-video draft autosave.
+- System notifications toggle, shortcut search and last-folder memory.
+
+### Fixed
+- Subtitle rows, long merge dialog text, checkbox alignment and resizable layout issues.
+- External subtitle opt-in, embedded subtitle preview, fullscreen and Arabic rendering.
+- Undo/redo capture, external-player ACL, batch rename tooltips and Hyprland accent.
+
 ## [0.4.6] - 2026-12-15
 
 ### Added
