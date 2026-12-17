@@ -1085,7 +1085,8 @@
     "muxDeletePreset": "Delete preset",
     "muxKeepAttachments": "Keep attachments (fonts, images)",
     "muxSplit": "Split output",
-    "muxSplitMinutes": "minutes per part"
+    "muxSplitMinutes": "minutes per part",
+    "muxStartPaused": "Start paused (resume when the PC is idle)"
   },
   "video": {
     "playPause": "Play / Pause",

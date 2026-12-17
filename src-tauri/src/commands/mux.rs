@@ -80,6 +80,8 @@ pub struct MuxRequest {
     #[serde(default)]
     pub split_minutes: Option<f64>,
     #[serde(default)]
+    pub start_paused: bool,
+    #[serde(default)]
     pub compress: Option<MuxCompress>,
     #[serde(default)]
     pub chapters: Vec<MergeChapter>,
@@ -564,6 +566,9 @@ pub async fn mux_video_advanced(
 
     tokio::spawn(async move {
         let control = Arc::new(crate::jobs::JobControl::new());
+        if request.start_paused {
+            control.pause();
+        }
         {
             let mut registry = controls_clone.lock().unwrap();
             registry.insert(job_id_clone.clone(), control.clone());
@@ -705,6 +710,7 @@ mod tests {
             video_stream: Some(0),
             keep_attachments: true,
             split_minutes: None,
+            start_paused: false,
             tracks: vec![
                 track("audio-1", "embedded", "audio", Some(1)),
                 track("current-subtitle", "current", "subtitle", None),

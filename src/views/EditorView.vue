@@ -1107,7 +1107,7 @@ async function muxSubtitle(): Promise<void> {
 async function startMux(payload: MuxStartPayload): Promise<void> {
   if (!editor.videoPath || !editor.subtitlePath) return;
   muxRunning.value = true;
-  muxPaused.value = false;
+  muxPaused.value = payload.startPaused;
   muxProgress.value = 0;
   muxError.value = null;
   muxMessage.value = t("editor.muxRunning");
@@ -1125,6 +1125,7 @@ async function startMux(payload: MuxStartPayload): Promise<void> {
         videoStream: payload.videoStream,
         keepAttachments: payload.keepAttachments,
         splitMinutes: payload.splitMinutes,
+        startPaused: payload.startPaused,
         tracks: payload.tracks,
         compress: payload.compress,
         chapters: editor.chapters.map((chapter) => ({

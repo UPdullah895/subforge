@@ -109,6 +109,7 @@ const cpuPercent = ref(100);
 const keepAttachments = ref(true);
 const splitEnabled = ref(false);
 const splitMinutes = ref(10);
+const startPaused = ref(false);
 const capabilities = ref<{ cpuCores: number; gpuName: string | null; encoders: string[] } | null>(null);
 
 interface SavedPreset {
@@ -307,6 +308,7 @@ function start(): void {
     videoStream: props.videoStream,
     keepAttachments: keepAttachments.value,
     splitMinutes: splitEnabled.value && splitMinutes.value > 0 ? splitMinutes.value : null,
+    startPaused: startPaused.value,
     tracks: tracks.value.map((track) => ({ ...track })),
     compress: {
       enabled: compressEnabled.value,
@@ -377,6 +379,10 @@ function close(): void {
             <label v-if="splitEnabled" class="flex items-center gap-1.5">
               <input v-model.number="splitMinutes" type="number" min="1" max="600" :disabled="running" class="w-16 rounded border border-border bg-bg-primary px-1.5 py-0.5 text-center text-xs text-text-primary" />
               {{ t("editor.muxSplitMinutes") }}
+            </label>
+            <label class="flex items-center gap-2">
+              <input v-model="startPaused" type="checkbox" :disabled="running" data-testid="mux-start-paused" />
+              {{ t("editor.muxStartPaused") }}
             </label>
           </div>
         </div>

@@ -1085,7 +1085,8 @@
     "muxDeletePreset": "حذف القالب",
     "muxKeepAttachments": "الاحتفاظ بالمرفقات (خطوط وصور)",
     "muxSplit": "تقسيم الناتج",
-    "muxSplitMinutes": "دقيقة لكل جزء"
+    "muxSplitMinutes": "دقيقة لكل جزء",
+    "muxStartPaused": "البدء متوقفاً مؤقتاً (تابع عندما يكون الجهاز خالياً)"
   },
   "video": {
     "playPause": "تشغيل / إيقاف",
