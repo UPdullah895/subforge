@@ -123,4 +123,86 @@ describe("SyncCheckPanel", () => {
     await flushPromises();
     expect(w.find('[data-testid="sync-apply"]').exists()).toBe(false);
   });
+
+  it("previews a manual offset without writing and then applies it", async () => {
+    const w = setup({ check: check(), deep: null, model: null });
+    vi.mocked(apiInvoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "preview_subtitle_retime") {
+        return {
+          cue_count: 3,
+          first_start_ms: 1000,
+          last_end_ms: 100_000,
+          first_start_after_ms: 2000,
+          last_end_after_ms: 101_000,
+          samples: [
+            { before: 1000, after: 2000 },
+            { before: 100_000, after: 101_000 },
+          ],
+        };
+      }
+      if (cmd === "fix_subtitle_sync") {
+        return { output_path: "/tmp/episode.synced.srt", backup_path: null, cues: 3 };
+      }
+      return undefined;
+    });
+    await w.get('[data-testid="sync-pick-subtitle"]').trigger("click");
+    await flushPromises();
+    await w.get('[data-testid="sync-manual-step-1000"]').trigger("click");
+    await w.get('[data-testid="sync-manual-preview-button"]').trigger("click");
+    await flushPromises();
+
+    const previewCall = vi
+      .mocked(apiInvoke)
+      .mock.calls.find((c) => c[0] === "preview_subtitle_retime")!;
+    expect(previewCall[1]).toMatchObject({
+      input: "/tmp/episode.srt",
+      milliseconds: 1000,
+      fromFps: null,
+      toFps: null,
+    });
+    expect(w.get('[data-testid="sync-manual-preview-result"]').text()).toContain(
+      "1.0 s → 2.0 s"
+    );
+    expect(w.get('[data-testid="sync-manual-preview-result"]').text()).toContain(
+      "100.0 s → 101.0 s"
+    );
+    expect(w.findAll('[data-testid="sync-manual-sample"]')).toHaveLength(2);
+    expect(vi.mocked(apiInvoke).mock.calls.some((c) => c[0] === "fix_subtitle_sync")).toBe(false);
+
+    await w.get('[data-testid="sync-manual-apply"]').trigger("click");
+    await flushPromises();
+    const fixCall = vi.mocked(apiInvoke).mock.calls.find((c) => c[0] === "fix_subtitle_sync")!;
+    const request = (fixCall[1] as { request: Record<string, unknown> }).request;
+    expect(request.shift_ms).toBe(1000);
+    expect(request.from_fps).toBeNull();
+    expect(request.to_fps).toBeNull();
+    expect(w.get('[data-testid="sync-done"]').text()).toContain("/tmp/episode.synced.srt");
+  });
+
+  it("disables manual apply until something changes and sends frame rates", async () => {
+    const w = setup({ check: check(), deep: null, model: null });
+    vi.mocked(apiInvoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "fix_subtitle_sync") {
+        return { output_path: "/tmp/episode.synced.srt", backup_path: null, cues: 42 };
+      }
+      return undefined;
+    });
+    await w.get('[data-testid="sync-pick-subtitle"]').trigger("click");
+    await flushPromises();
+
+    expect(w.get('[data-testid="sync-manual-apply"]').attributes("disabled")).toBeDefined();
+    expect(w.get('[data-testid="sync-manual-nothing"]').text()).toContain("Nothing to apply");
+
+    await w.get('[data-testid="sync-manual-from"]').setValue(25);
+    await w.get('[data-testid="sync-manual-to"]').setValue(23.976);
+    expect(w.get('[data-testid="sync-manual-apply"]').attributes("disabled")).toBeUndefined();
+
+    await w.get('[data-testid="sync-manual-apply"]').trigger("click");
+    await flushPromises();
+    const fixCall = vi.mocked(apiInvoke).mock.calls.find((c) => c[0] === "fix_subtitle_sync")!;
+    const request = (fixCall[1] as { request: Record<string, unknown> }).request;
+    expect(request.from_fps).toBe(25);
+    expect(request.to_fps).toBe(23.976);
+    expect(request.shift_ms).toBe(0);
+  });
 });

@@ -44,8 +44,11 @@ pub struct EditorCleanHit {
 /// Preview the ads/credits cleaner against the in-memory editor cues.
 /// The editor calls this before deleting anything; the user can veto each row.
 #[tauri::command]
-pub fn editor_clean_preview(cues: Vec<EditorCleanCue>) -> Vec<EditorCleanHit> {
-    use subforge_core::subtitle::clean::{preview, CleanOptions};
+pub fn editor_clean_preview(
+    cues: Vec<EditorCleanCue>,
+    options: Option<subforge_core::subtitle::clean::CleanOptions>,
+) -> Vec<EditorCleanHit> {
+    use subforge_core::subtitle::clean::preview;
 
     let doc = SubtitleDoc::new(
         Format::Srt,
@@ -57,7 +60,7 @@ pub fn editor_clean_preview(cues: Vec<EditorCleanCue>) -> Vec<EditorCleanHit> {
             })
             .collect(),
     );
-    preview(&doc, &CleanOptions::default())
+    preview(&doc, &options.unwrap_or_default())
         .removed
         .into_iter()
         .map(|hit| EditorCleanHit {
@@ -91,6 +94,8 @@ pub struct MediaInfo {
     pub audio_codec: Option<String>,
     pub width: Option<u64>,
     pub height: Option<u64>,
+    pub size_bytes: Option<u64>,
+    pub bit_rate: Option<u64>,
     pub streams: Vec<MediaStream>,
     /// A hint only: WebKit can still reject a "playable" file. The frontend tries
     /// native playback and calls `editor_prepare_preview(force = true)` on error.
@@ -249,6 +254,13 @@ fn probe_sync(path: &str) -> Result<MediaInfo, String> {
         .as_str()
         .unwrap_or_default()
         .to_string();
+    let size_bytes = value["format"]["size"]
+        .as_str()
+        .and_then(|v| v.parse::<u64>().ok())
+        .or_else(|| std::fs::metadata(&media).ok().map(|meta| meta.len()));
+    let bit_rate = value["format"]["bit_rate"]
+        .as_str()
+        .and_then(|v| v.parse::<u64>().ok());
 
     let mut streams = Vec::new();
     let mut video_codec = None;
@@ -327,6 +339,8 @@ fn probe_sync(path: &str) -> Result<MediaInfo, String> {
         audio_codec,
         width,
         height,
+        size_bytes,
+        bit_rate,
         streams,
         playable,
         video_safe,
@@ -636,10 +650,95 @@ fn editor_subtitle_from_doc(path: &Path, doc: &SubtitleDoc) -> EditorSubtitle {
     }
 }
 
+/// Note any tolerant parsing the format parser had to apply so the UI can say
+/// what was changed rather than silently accepting the file.
+fn parse_tolerance_note(format: Format, text: &str) -> Option<String> {
+    match format {
+        Format::Srt => {
+            let mut first_nonblank: Option<&str> = None;
+            for line in text.lines() {
+                let trimmed = line.trim();
+                if first_nonblank.is_none() && !trimmed.is_empty() {
+                    first_nonblank = Some(trimmed);
+                }
+                if let Some((timing, _)) = trimmed.split_once("-->") {
+                    if timing.contains('.') && !timing.contains(',') {
+                        return Some(
+                            "Accepted periods instead of commas in cue timings".to_string(),
+                        );
+                    }
+                }
+            }
+            let looks_like_index = first_nonblank
+                .is_some_and(|line| !line.is_empty() && line.chars().all(|c| c.is_ascii_digit()));
+            let looks_like_timing = first_nonblank.is_some_and(|line| line.contains("-->"));
+            if let Some(first) = first_nonblank {
+                if !looks_like_index && !looks_like_timing {
+                    return Some(format!("Ignored text before the first cue: {first}"));
+                }
+            }
+            None
+        }
+        Format::Vtt => {
+            let head = text.trim_start_matches('\u{feff}').trim_start();
+            if !head.starts_with("WEBVTT") {
+                Some("Accepted WebVTT without a WEBVTT header".to_string())
+            } else {
+                None
+            }
+        }
+        Format::Ass | Format::Ssa => {
+            let lower = text.to_ascii_lowercase();
+            let in_events = lower.split("[events]").nth(1).is_some();
+            if in_events && !lower.contains("format:") {
+                Some("Used the default [Events] field layout".to_string())
+            } else {
+                None
+            }
+        }
+    }
+}
+
+fn subtitle_load_warnings(
+    format: Format,
+    encoding: &subforge_core::subtitle::DetectedEncoding,
+    text: &str,
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if !encoding.name.eq_ignore_ascii_case("utf-8") {
+        warnings.push(format!("Decoded from {}", encoding.name));
+    }
+    if encoding.had_bom {
+        warnings.push("The file starts with a byte-order mark".to_string());
+    }
+    if text.contains("\r\n") {
+        warnings.push("Windows line endings were normalised".to_string());
+    }
+    if let Some(note) = parse_tolerance_note(format, text) {
+        warnings.push(note);
+    }
+    if text.contains('\u{fffd}') {
+        warnings.push("Some characters could not be decoded and were replaced".to_string());
+    }
+    warnings
+}
+
 fn load_subtitle_sync(path: &str) -> Result<EditorSubtitle, String> {
     let file = canonical_regular(path, SUB_EXTS, "subtitle")?;
-    let doc = SubtitleDoc::load(&file).map_err(|e| e.to_string())?;
-    Ok(editor_subtitle_from_doc(&file, &doc))
+    let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let hint = Format::from_path(&file);
+    let (text, detected) = subforge_core::subtitle::encoding::decode(&bytes);
+    let doc = SubtitleDoc::parse(&bytes, hint).map_err(|e| match e {
+        subforge_core::subtitle::SubtitleError::Parse { line, msg, .. } => {
+            format!("{}: line {line}: {msg}", file.display())
+        }
+        other => other.to_string(),
+    })?;
+    let mut loaded = editor_subtitle_from_doc(&file, &doc);
+    loaded.encoding = detected.name.to_string();
+    loaded.bom = detected.had_bom;
+    loaded.warnings = subtitle_load_warnings(doc.format, &detected, &text);
+    Ok(loaded)
 }
 
 #[tauri::command]
@@ -766,15 +865,44 @@ pub async fn editor_save_subtitle(request: SaveSubtitleRequest) -> Result<Editor
         .map_err(|e| e.to_string())?
 }
 
-fn extract_subtitle_sync(video: &str, stream_index: usize) -> Result<String, String> {
+fn extract_language_code(raw: Option<&str>) -> String {
+    let value: String = raw
+        .unwrap_or("und")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(12)
+        .collect();
+    if value.is_empty() {
+        "und".to_string()
+    } else {
+        value
+    }
+}
+
+fn extract_subtitle_sync(
+    video: &str,
+    stream_index: usize,
+    language: Option<&str>,
+) -> Result<String, String> {
     let media = canonical_regular(video, &[VIDEO_EXTS].concat(), "video")?;
     let ffmpeg = tool(ToolId::Ffmpeg)?;
-    let dir = cache_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("could not create the cache: {e}"))?;
-    let output = dir.join(format!(
-        "extracted-{}-{stream_index}.srt",
-        media_key(&media, false)
-    ));
+    let parent = media
+        .parent()
+        .ok_or_else(|| "the video has no parent folder".to_string())?;
+    let stem = media
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or("subtitle");
+    let lang = extract_language_code(language);
+    let base = format!("{stem}.{lang}.{stream_index}");
+    // Readable, next to the work, and never silently overwriting an earlier
+    // extraction for the same video/language/track.
+    let mut output = parent.join(format!("{base}.srt"));
+    let mut version = 2;
+    while output.exists() && version < 1000 {
+        output = parent.join(format!("{base} ({version}).srt"));
+        version += 1;
+    }
     let mut args: Vec<String> = vec!["-y".into(), "-v".into(), "error".into(), "-i".into()];
     args.push(media.to_string_lossy().to_string());
     args.extend([
@@ -796,10 +924,16 @@ fn extract_subtitle_sync(video: &str, stream_index: usize) -> Result<String, Str
 }
 
 #[tauri::command]
-pub async fn editor_extract_subtitle(video: String, stream_index: usize) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || extract_subtitle_sync(&video, stream_index))
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn editor_extract_subtitle(
+    video: String,
+    stream_index: usize,
+    language: Option<String>,
+) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        extract_subtitle_sync(&video, stream_index, language.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -807,16 +941,54 @@ pub fn editor_find_sidecar(video: String) -> Option<String> {
     let path = Path::new(&video);
     let stem = path.file_stem()?.to_str()?;
     let parent = path.parent()?;
-    // Prefer an Arabic, then any language, then a bare sidecar.
-    let mut candidates = vec![format!("{stem}.ar.srt"), format!("{stem}.srt")];
-    for ext in ["ass", "ssa", "vtt"] {
-        candidates.push(format!("{stem}.ar.{ext}"));
+    let exts = ["srt", "ass", "ssa", "vtt"];
+    let langs = ["ar", "ara", "en", "eng"];
+    // Prefer a same-basename sidecar, Arabic first, then any language code.
+    let mut candidates = Vec::new();
+    for ext in exts {
+        for lang in langs {
+            candidates.push(format!("{stem}.{lang}.{ext}"));
+        }
         candidates.push(format!("{stem}.{ext}"));
     }
-    candidates
+    if let Some(found) = candidates
         .into_iter()
         .map(|name| parent.join(name))
         .find(|candidate| candidate.is_file())
+    {
+        return Some(found.to_string_lossy().to_string());
+    }
+    // Also accept names such as `Show.S01E01.ara.srt` or the readable
+    // `Show.ara.2.srt` produced by embedded-track extraction.
+    let prefix = format!("{stem}.");
+    let mut matches: Vec<std::path::PathBuf> = std::fs::read_dir(parent)
+        .ok()?
+        .filter_map(|entry| entry.ok().map(|item| item.path()))
+        .filter(|entry| {
+            entry.is_file()
+                && entry
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        name.starts_with(&prefix)
+                            && exts.iter().any(|ext| {
+                                name.to_ascii_lowercase().ends_with(&format!(".{ext}"))
+                            })
+                    })
+        })
+        .collect();
+    matches.sort_by_key(|entry| {
+        let name = entry
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let arabic = name.contains(".ar.") || name.contains(".ara.");
+        (!arabic, name)
+    });
+    matches
+        .into_iter()
+        .next()
         .map(|candidate| candidate.to_string_lossy().to_string())
 }
 
@@ -929,9 +1101,114 @@ mod tests {
                 text: "Join us at https://example.com".into(),
                 comment: false,
             },
-        ]);
+        ], None);
         assert_eq!(hits.len(), 2);
         assert_eq!(hits[0].index, 0);
         assert_eq!(hits[1].rule, "link");
+    }
+
+    #[test]
+    fn load_reports_encoding_bom_and_line_endings() {
+        let dir = std::env::temp_dir().join(format!(
+            "subforge-editor-warnings-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let cp1256 = dir.join("arabic.srt");
+        // "مرحبا" in windows-1256 with CRLF line endings.
+        std::fs::write(
+            &cp1256,
+            b"1\r\n00:00:01,000 --> 00:00:02,000\r\n\xe3\xd1\xcd\xc8\xc7\r\n",
+        )
+        .unwrap();
+        let loaded = load_subtitle_sync(cp1256.to_str().unwrap()).unwrap();
+        assert!(loaded
+            .warnings
+            .iter()
+            .any(|w| w.contains("Decoded from windows-1256")));
+        assert!(loaded
+            .warnings
+            .iter()
+            .any(|w| w == "Windows line endings were normalised"));
+        assert_eq!(loaded.cues[0].text, "مرحبا");
+
+        let bom = dir.join("bom.srt");
+        std::fs::write(
+            &bom,
+            b"\xEF\xBB\xBF1\n00:00:01,000 --> 00:00:02,000\nHello\n",
+        )
+        .unwrap();
+        let loaded = load_subtitle_sync(bom.to_str().unwrap()).unwrap();
+        assert!(loaded
+            .warnings
+            .iter()
+            .any(|w| w == "The file starts with a byte-order mark"));
+
+        let clean = dir.join("clean.srt");
+        std::fs::write(
+            &clean,
+            "1\n00:00:01,000 --> 00:00:02,000\nHello\n",
+        )
+        .unwrap();
+        let loaded = load_subtitle_sync(clean.to_str().unwrap()).unwrap();
+        assert!(loaded.warnings.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn load_reports_parse_tolerance_without_failing() {
+        let dir = std::env::temp_dir().join(format!(
+            "subforge-editor-tolerance-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("dots.srt");
+        std::fs::write(
+            &file,
+            "1\n00:00:01.000 --> 00:00:02.000\nHello\n",
+        )
+        .unwrap();
+        let loaded = load_subtitle_sync(file.to_str().unwrap()).unwrap();
+        assert_eq!(loaded.cues[0].start_ms, 1000);
+        assert!(loaded
+            .warnings
+            .iter()
+            .any(|w| w.contains("periods instead of commas")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn clean_preview_honours_custom_and_disabled_options() {
+        let cues = vec![
+            EditorCleanCue {
+                start_ms: 0,
+                end_ms: 1000,
+                text: "TEASER: next week".into(),
+                comment: false,
+            },
+            EditorCleanCue {
+                start_ms: 1000,
+                end_ms: 2000,
+                text: "Join us at https://example.com".into(),
+                comment: false,
+            },
+            EditorCleanCue {
+                start_ms: 2000,
+                end_ms: 3000,
+                text: "Hello".into(),
+                comment: false,
+            },
+        ];
+        let hits = editor_clean_preview(
+            cues,
+            Some(subforge_core::subtitle::clean::CleanOptions {
+                patterns: vec!["teaser:".into()],
+                disabled_rules: vec!["link".into()],
+                ..Default::default()
+            }),
+        );
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].index, 0);
+        assert_eq!(hits[0].rule, "custom");
     }
 }

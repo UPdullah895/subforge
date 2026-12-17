@@ -4,6 +4,7 @@ pub mod credentials;
 pub mod editor;
 pub mod glossary;
 pub mod jobs;
+pub mod mcp;
 pub mod secrets;
 pub mod self_test;
 pub mod stats;
@@ -11,6 +12,7 @@ pub mod tools;
 
 use commands::{
     audio as audio_cmds, batch as batch_cmds, deps as deps_cmds, jobs as jobs_cmds,
+    mux as mux_cmds,
     paths as paths_cmds, providers as providers_cmds, rename as rename_cmds,
     subtitle as subtitle_cmds, subtitle_sources as subtitle_sources_cmds,
     transcribe as transcribe_cmds, translate as translate_cmds, update as update_cmds,
@@ -56,11 +58,12 @@ pub fn run() {
     let job_controls: JobControlRegistry = Arc::new(Mutex::new(HashMap::new()));
     let credential_store: Arc<dyn CredentialStore> = Arc::new(KeyringCredentialStore);
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(job_queue)
         .manage(job_controls)
         .manage(subforge_core::whisper::ActiveDownloads::default())
         .manage(credential_store)
+        .manage(mcp::McpState::new())
         .setup(|app| {
             config::migrate_saved_config();
             // Tools shipped with the app (Windows installer and AppImage; deb/rpm use system
@@ -77,6 +80,12 @@ pub fn run() {
                     &app.package_info().version.to_string(),
                 ));
             }
+            let mcp_config = config::AppConfig::load();
+            if mcp_config.mcp_enabled && mcp_config.mcp_transport == "http" {
+                if let Err(e) = app.state::<mcp::McpState>().start(&mcp_config) {
+                    eprintln!("SubForge: could not auto-start the MCP server: {e}");
+                }
+            }
             Ok(())
         })
         .plugin(tauri_plugin_opener::init())
@@ -90,6 +99,10 @@ pub fn run() {
             subtitle_cmds::extract_subtitle,
             subtitle_cmds::extract_all_subtitles,
             subtitle_cmds::merge_subtitle_into_video,
+            mux_cmds::mux_capabilities,
+            mux_cmds::system_idle_seconds,
+            mux_cmds::apply_mux_metadata,
+            mux_cmds::mux_video_advanced,
             subtitle_cmds::remove_subtitle_tracks,
             subtitle_cmds::convert_subtitle_format,
             subtitle_cmds::shift_subtitle_timing,
@@ -97,11 +110,13 @@ pub fn run() {
             subtitle_cmds::clean_subtitle,
             subtitle_cmds::check_subtitle_sync,
             subtitle_cmds::fix_subtitle_sync,
+            subtitle_cmds::preview_subtitle_retime,
             subtitle_cmds::set_track_metadata,
             subtitle_cmds::get_tool_registry,
             subtitle_cmds::get_tool_status,
             subtitle_cmds::load_config,
             subtitle_cmds::save_config,
+            config::read_theme_palette,
             audio_cmds::list_audio_tracks,
             audio_cmds::extract_audio_track,
             audio_cmds::merge_audio_track,
@@ -136,6 +151,7 @@ pub fn run() {
             subtitle_sources_cmds::check_subsource_status,
             paths_cmds::path_is_dir,
             update_cmds::update_support,
+            update_cmds::system_theme_accent,
             editor::editor_probe,
             editor::editor_prepare_preview,
             editor::editor_clean_preview,
@@ -151,7 +167,16 @@ pub fn run() {
             jobs_cmds::cancel_job,
             jobs_cmds::pause_job,
             jobs_cmds::resume_job,
+            mcp::mcp_status,
+            mcp::mcp_start,
+            mcp::mcp_stop,
+            mcp::mcp_tools,
         ])
-        .run(context)
+        .build(context)
         .expect("error while running tauri application");
+    app.run(|app_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            app_handle.state::<mcp::McpState>().shutdown_blocking();
+        }
+    });
 }

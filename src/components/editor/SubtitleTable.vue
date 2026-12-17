@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { Check, Save, Trash2 } from "lucide-vue-next";
+import { Plus, ChevronDown, Check, Save, Trash2 } from "lucide-vue-next";
 import { useEditorStore, type EditorCue } from "../../stores/editorStore";
 
 const props = defineProps<{
@@ -14,6 +14,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "change-subtitle", value: string): void;
   (e: "save-as"): void;
+  (e: "add-subtitle"): void;
 }>();
 
 const { t } = useI18n();
@@ -22,6 +23,7 @@ const selectedRows = ref<Set<string>>(new Set());
 const selectionAnchor = ref<string | null>(null);
 const rowMenu = ref<{ x: number; y: number } | null>(null);
 const page = ref(0);
+const collapsed = ref(false);
 const pageSize = 100;
 const pageCount = computed(() => Math.max(1, Math.ceil(editor.cues.length / pageSize)));
 const pageCues = computed(() =>
@@ -252,13 +254,30 @@ function onLanguageChange(event: Event): void {
             {{ choice.label }}
           </option>
         </select>
-        <button class="editor-tool" :disabled="!editor.subtitlePath && !editor.cues.length" @click="emit('save-as')">
+        <button
+          class="editor-tool !px-2"
+          :title="t('editor.addSubtitleLanguage')"
+          :aria-label="t('editor.addSubtitleLanguage')"
+          data-testid="subtitle-add-language"
+          @click="emit('add-subtitle')"
+        >
+          <Plus class="h-3.5 w-3.5" />
+        </button>
+        <button
+          class="editor-tool !px-2"
+          :disabled="!editor.subtitlePath && !editor.cues.length"
+          :title="t('editor.saveAs')"
+          :aria-label="t('editor.saveAs')"
+          @click="emit('save-as')"
+        >
           <Save class="h-3.5 w-3.5" />
-          <span class="hidden sm:inline">{{ t("editor.saveAs") }}</span>
+        </button>
+        <button class="editor-tool !px-1.5" :title="t('editor.collapseSection')" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
+          <ChevronDown class="h-3.5 w-3.5 transition-transform" :class="{ '-rotate-90': collapsed }" />
         </button>
       </div>
     </div>
-    <div class="overflow-auto" :style="{ height: `${tableHeight ?? (compact ? 270 : 300)}px` }">
+    <div v-show="!collapsed" class="overflow-auto" :style="{ height: `${tableHeight ?? (compact ? 270 : 300)}px` }">
       <table class="w-full table-fixed border-collapse text-xs">
         <thead class="sticky top-0 z-10 bg-bg-tertiary text-[11px] text-text-muted">
           <tr>
@@ -307,10 +326,10 @@ function onLanguageChange(event: Event): void {
             <td class="px-1 py-1 text-text-muted tabular-nums" dir="ltr">
               {{ ((cue.endMs - cue.startMs) / 1000).toFixed(2) }}
             </td>
-            <td class="px-2 py-1" dir="auto">
+            <td class="px-2 py-0.5 align-top" dir="auto">
               <textarea
-                class="editor-text"
-                rows="2"
+                class="editor-text subtitle-table-text"
+                rows="1"
                 :value="displayText(cue)"
                 :dir="isArabic(cue.text) ? 'rtl' : 'auto'"
                 @click.stop
@@ -324,7 +343,7 @@ function onLanguageChange(event: Event): void {
         </tbody>
       </table>
     </div>
-    <div v-if="pageCount > 1" class="flex items-center justify-between border-t border-border px-2 py-1 text-[10px] text-text-muted">
+    <div v-if="pageCount > 1" v-show="!collapsed" class="flex items-center justify-between border-t border-border px-2 py-1 text-[10px] text-text-muted">
       <button class="editor-secondary" :disabled="page === 0" @click="page = Math.max(0, page - 1)">‹</button>
       <span>{{ page + 1 }} / {{ pageCount }}</span>
       <button class="editor-secondary" :disabled="page >= pageCount - 1" @click="page = Math.min(pageCount - 1, page + 1)">›</button>
@@ -379,8 +398,14 @@ function onLanguageChange(event: Event): void {
   font-variant-numeric: tabular-nums;
 }
 .editor-text {
-  @apply w-full resize-y rounded border border-transparent bg-transparent px-1 py-0.5 text-xs text-text-primary outline-none focus:border-accent focus:bg-bg-primary;
+  @apply w-full resize-none rounded border border-transparent bg-transparent px-1 py-0.5 text-xs text-text-primary outline-none focus:border-accent focus:bg-bg-primary;
   unicode-bidi: plaintext;
+  line-height: 1.4;
+  min-height: 22px;
+  max-height: 96px;
+  height: auto;
+  field-sizing: content;
+  overflow-y: auto;
   font-family: "Noto Sans Arabic", "Noto Naskh Arabic", var(--font-sans, sans-serif);
 }
 </style>

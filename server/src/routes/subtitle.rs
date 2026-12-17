@@ -398,6 +398,12 @@ pub struct CleanRequest {
     pub keep: Vec<usize>,
     #[serde(default)]
     pub apply: bool,
+    /// Extra case-insensitive regexes; matches are reported as rule `custom`.
+    #[serde(default)]
+    pub patterns: Vec<String>,
+    /// Rule names to skip: `link`, `email`, `handle`, `credit`, `custom`.
+    #[serde(default)]
+    pub disabled_rules: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -416,7 +422,11 @@ pub async fn clean_subtitle(Json(req): Json<CleanRequest>) -> Result<Json<CleanR
         clean_file_to(
             Path::new(&req.input),
             req.output.as_deref().map(Path::new),
-            &CleanOptions { keep: req.keep },
+            &CleanOptions {
+                keep: req.keep,
+                patterns: req.patterns,
+                disabled_rules: req.disabled_rules,
+            },
             req.apply,
         )
     })

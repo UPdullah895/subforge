@@ -344,7 +344,7 @@ pub async fn set_track_metadata(request: SetTrackMetaRequest) -> Result<(), Comm
 }
 
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct CleanSubtitleRequest {
     pub input: String,
     /// Destination when `apply` is true. Defaults to `{name}.clean.{ext}` next
@@ -356,6 +356,15 @@ pub struct CleanSubtitleRequest {
     /// `false` (default) only reports what would be removed.
     #[serde(default)]
     pub apply: bool,
+    /// Extra case-insensitive regexes; matches are reported as rule `custom`.
+    #[serde(default)]
+    pub patterns: Vec<String>,
+    /// Rule names to skip: `link`, `email`, `handle`, `credit`, `custom`.
+    #[serde(default)]
+    pub disabled_rules: Vec<String>,
+    /// When set, restore this `.bak` over `output` instead of cleaning.
+    #[serde(default)]
+    pub restore_backup: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -380,19 +389,42 @@ fn clean_subtitle_at(
 ) -> Result<CleanSubtitleResponse, String> {
     use subforge_core::subtitle::clean::{clean_file_to, CleanOptions};
 
+    let to_string = |p: Option<std::path::PathBuf>| {
+        p.map(|p| p.to_string_lossy().into_owned())
+    };
+
+    if let Some(backup) = request.restore_backup.as_deref() {
+        let output = request
+            .output
+            .as_deref()
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+            .unwrap_or_else(|| request.input.trim());
+        if output.is_empty() {
+            return Err("the cleaned file path is required to undo".to_string());
+        }
+        std::fs::copy(backup, output)
+            .map_err(|e| format!("could not restore the backup: {e}"))?;
+        return Ok(CleanSubtitleResponse {
+            removed: Vec::new(),
+            kept: 0,
+            output_path: Some(output.to_string()),
+            backup_path: None,
+        });
+    }
+
     let outcome = clean_file_to(
         Path::new(&request.input),
         request.output.as_deref().map(Path::new),
         &CleanOptions {
             keep: request.keep.clone(),
+            patterns: request.patterns.clone(),
+            disabled_rules: request.disabled_rules.clone(),
         },
         request.apply,
     )
     .map_err(|e| e.to_string())?;
 
-    let to_string = |p: Option<std::path::PathBuf>| {
-        p.map(|p| p.to_string_lossy().into_owned())
-    };
     Ok(CleanSubtitleResponse {
         removed: outcome.report.removed,
         kept: outcome.report.kept,
@@ -479,6 +511,89 @@ fn check_subtitle_sync_at(request: SyncCheckRequest) -> Result<SyncCheckResponse
         check,
         deep: Some(deep),
         model: Some(model),
+    })
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RetimeSample {
+    pub before: i64,
+    pub after: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RetimePreview {
+    pub cue_count: usize,
+    pub first_start_ms: i64,
+    pub last_end_ms: i64,
+    pub first_start_after_ms: i64,
+    pub last_end_after_ms: i64,
+    pub samples: Vec<RetimeSample>,
+}
+
+/// Preview a frame-rate change and/or shift without writing anything to disk.
+#[tauri::command]
+pub async fn preview_subtitle_retime(
+    input: String,
+    milliseconds: i64,
+    from_fps: Option<f64>,
+    to_fps: Option<f64>,
+) -> Result<RetimePreview, String> {
+    blocking(move || preview_subtitle_retime_at(&input, milliseconds, from_fps, to_fps)).await
+}
+
+fn preview_subtitle_retime_at(
+    input: &str,
+    milliseconds: i64,
+    from_fps: Option<f64>,
+    to_fps: Option<f64>,
+) -> Result<RetimePreview, String> {
+    use subforge_core::subtitle::sync::{apply_fix, SyncFix};
+
+    let doc =
+        subtitle::SubtitleDoc::load(Path::new(input)).map_err(|e| e.to_string())?;
+    let mut after = doc.clone();
+    apply_fix(
+        &mut after,
+        &SyncFix {
+            from_fps,
+            to_fps,
+            shift_ms: Some(milliseconds),
+        },
+    )
+    .map_err(|e| e.to_string())?;
+
+    let cue_count = doc.cues.len();
+    let samples = if cue_count == 0 {
+        Vec::new()
+    } else {
+        let count = cue_count.min(5);
+        let mut indices: Vec<usize> = Vec::new();
+        for i in 0..count {
+            let index = if count == 1 {
+                0
+            } else {
+                i * (cue_count - 1) / (count - 1)
+            };
+            if indices.last().copied() != Some(index) {
+                indices.push(index);
+            }
+        }
+        indices
+            .into_iter()
+            .map(|i| RetimeSample {
+                before: doc.cues[i].start_ms,
+                after: after.cues[i].start_ms,
+            })
+            .collect()
+    };
+
+    Ok(RetimePreview {
+        cue_count,
+        first_start_ms: doc.cues.first().map(|c| c.start_ms).unwrap_or(0),
+        last_end_ms: doc.cues.last().map(|c| c.end_ms).unwrap_or(0),
+        first_start_after_ms: after.cues.first().map(|c| c.start_ms).unwrap_or(0),
+        last_end_after_ms: after.cues.last().map(|c| c.end_ms).unwrap_or(0),
+        samples,
     })
 }
 
@@ -626,6 +741,7 @@ mod tests {
             output: None,
             keep: vec![],
             apply: false,
+            ..Default::default()
         })
         .unwrap();
 
@@ -648,6 +764,7 @@ mod tests {
             output: None,
             keep: vec![],
             apply: true,
+            ..Default::default()
         })
         .unwrap();
 
@@ -673,6 +790,7 @@ mod tests {
             output: Some(input.to_string_lossy().into()),
             keep: vec![0],
             apply: true,
+            ..Default::default()
         })
         .unwrap();
 
@@ -685,4 +803,111 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn retime_preview_shifts_without_writing() {
+        let dir = temp_dir();
+        let input = dir.join("episode.srt");
+        let original = "1\n00:00:01,000 --> 00:00:02,000\nOne\n\n2\n00:00:03,000 --> 00:00:04,000\nTwo\n\n3\n00:01:38,000 --> 00:01:40,000\nThree\n";
+        std::fs::write(&input, original).unwrap();
+
+        let preview = preview_subtitle_retime_at(
+            &input.to_string_lossy(),
+            1000,
+            None,
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(preview.cue_count, 3);
+        assert_eq!(preview.first_start_ms, 1_000);
+        assert_eq!(preview.last_end_ms, 100_000);
+        assert_eq!(preview.first_start_after_ms, 2_000);
+        assert_eq!(preview.last_end_after_ms, 101_000);
+        assert!(!preview.samples.is_empty());
+        assert!(preview.samples.len() <= 5);
+        assert_eq!(preview.samples[0].before, 1_000);
+        assert_eq!(preview.samples[0].after, 2_000);
+        // Preview never writes: the source is unchanged and no new files exist.
+        assert_eq!(std::fs::read_to_string(&input).unwrap(), original);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn retime_preview_applies_stretch_then_shift() {
+        let dir = temp_dir();
+        let input = dir.join("episode.srt");
+        std::fs::write(
+            &input,
+            "1\n00:00:10,000 --> 00:00:12,000\nHello\n\n2\n00:01:40,000 --> 00:01:42,000\nBye\n",
+        )
+        .unwrap();
+
+        let preview = preview_subtitle_retime_at(
+            &input.to_string_lossy(),
+            -1000,
+            Some(25.0),
+            Some(23.976),
+        )
+        .unwrap();
+
+        // Same maths as SyncFix: 10 s * 25/23.976 - 1 s = 9.427 s.
+        assert_eq!(preview.first_start_ms, 10_000);
+        assert_eq!(preview.first_start_after_ms, 9_427);
+        // 102 s * 25/23.976 - 1 s = 105.356 s.
+        assert_eq!(preview.last_end_after_ms, 105_356);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+
+    #[test]
+    fn clean_preview_accepts_custom_and_disabled_rules() {
+        let dir = temp_dir();
+        let input = dir.join("in.srt");
+        let text = "1\n00:00:01,000 --> 00:00:03,000\nTEASER: next week\n\n2\n00:00:04,000 --> 00:00:06,000\nwww.example.com\n\n3\n00:00:07,000 --> 00:00:09,000\nمرحبا\n";
+        std::fs::write(&input, text).unwrap();
+
+        let response = clean_subtitle_at(&CleanSubtitleRequest {
+            input: input.to_string_lossy().into(),
+            patterns: vec!["teaser:".into()],
+            disabled_rules: vec!["link".into()],
+            ..Default::default()
+        })
+        .unwrap();
+
+        assert_eq!(response.removed.len(), 1);
+        assert_eq!(response.removed[0].rule, "custom");
+        assert_eq!(response.removed[0].index, 0);
+        assert_eq!(response.kept, 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn restoring_a_backup_writes_the_original_bytes_over_the_cleaned_file() {
+        let dir = temp_dir();
+        let input = dir.join("episode.srt");
+        std::fs::write(&input, CLEAN_SRT).unwrap();
+
+        let response = clean_subtitle_at(&CleanSubtitleRequest {
+            input: input.to_string_lossy().into(),
+            output: Some(input.to_string_lossy().into()),
+            apply: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let backup = response.backup_path.expect("backup path");
+        let output = response.output_path.expect("output path");
+        assert_ne!(std::fs::read_to_string(&output).unwrap(), CLEAN_SRT);
+
+        let restored = clean_subtitle_at(&CleanSubtitleRequest {
+            input: output,
+            output: Some(input.to_string_lossy().into()),
+            restore_backup: Some(backup),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(restored.output_path, Some(input.to_string_lossy().into()));
+        assert_eq!(std::fs::read_to_string(&input).unwrap(), CLEAN_SRT);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

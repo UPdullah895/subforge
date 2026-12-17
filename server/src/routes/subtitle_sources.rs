@@ -17,7 +17,7 @@ const SUBSOURCE_API_KEY: &str = match option_env!("SUBFORGE_SUBSOURCE_API_KEY") 
 const USER_AGENT: &str = concat!("SubForge v", env!("CARGO_PKG_VERSION"));
 
 /// The configured Subsource key when set, otherwise the build-time fallback.
-fn resolve_subsource_key(config: &AppConfig) -> String {
+pub(crate) fn resolve_subsource_key(config: &AppConfig) -> String {
     config
         .subsource_api_key
         .as_deref()
@@ -46,8 +46,19 @@ pub enum OnlineSubtitleSearchResponse {
         matched_via: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         sync_verdict: Option<String>,
+        #[serde(default)]
+        sync_issues: Vec<subforge_core::subtitle::sync::SyncIssue>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        encoding: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        release_mismatch: Option<String>,
+        #[serde(default)]
+        warnings: Vec<String>,
     },
-    NotFound,
+    NotFound {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
 }
 
 pub async fn search_online_subtitle(
@@ -88,28 +99,48 @@ pub async fn search_online_subtitle(
 
     match result {
         SubtitleSearchResult::Found {
-            text,
+            bytes,
+            file_name,
             source,
             matched_via,
-        } => match write_subtitle_next_to_video(&video_path, &request.language, &text) {
-            Ok(subtitle_path) => {
-                let sync_verdict = subforge_core::subtitle::sync::quick_check(
-                    &crate::tools::tool_paths(),
-                    &video_path,
-                    Path::new(&subtitle_path),
-                )
-                .ok()
-                .map(|check| format!("{:?}", check.verdict).to_lowercase());
-                Json(OnlineSubtitleSearchResponse::Found {
-                    subtitle_path,
-                    source,
-                    matched_via,
-                    sync_verdict,
-                })
+        } => {
+            let (text, detected) = subforge_core::subtitle::encoding::decode(&bytes);
+            match write_subtitle_next_to_video(&video_path, &request.language, &text) {
+                Ok(subtitle_path) => {
+                    let check = subforge_core::subtitle::sync::quick_check(
+                        &crate::tools::tool_paths(),
+                        &video_path,
+                        Path::new(&subtitle_path),
+                    )
+                    .ok();
+                    let sync_verdict = check
+                        .as_ref()
+                        .map(|check| format!("{:?}", check.verdict).to_lowercase());
+                    let sync_issues = check.map(|check| check.issues).unwrap_or_default();
+                    let release_mismatch = file_name.as_deref().and_then(|subtitle_name| {
+                        let video_name = video_path.file_name()?.to_str()?;
+                        subforge_core::subtitle::release::release_mismatch(
+                            video_name,
+                            subtitle_name,
+                        )
+                    });
+                    Json(OnlineSubtitleSearchResponse::Found {
+                        subtitle_path,
+                        source,
+                        matched_via,
+                        sync_verdict,
+                        sync_issues,
+                        encoding: Some(detected.name.to_string()),
+                        release_mismatch,
+                        warnings: Vec::new(),
+                    })
+                }
+                Err(_) => Json(OnlineSubtitleSearchResponse::NotFound { reason: None }),
             }
-            Err(_) => Json(OnlineSubtitleSearchResponse::NotFound),
-        },
-        SubtitleSearchResult::NotFound => Json(OnlineSubtitleSearchResponse::NotFound),
+        }
+        SubtitleSearchResult::NotFound { reason } => {
+            Json(OnlineSubtitleSearchResponse::NotFound { reason })
+        }
     }
 }
 
@@ -237,6 +268,7 @@ pub async fn check_subsource_status() -> Json<SubsourceStatus> {
             subforge_subtitle_sources::subsource::DEFAULT_BASE_URL
         ))
         .header("X-API-Key", &key)
+        .header("User-Agent", USER_AGENT)
         .query(&[("searchType", "text"), ("q", "ping")])
         .send()
         .await;

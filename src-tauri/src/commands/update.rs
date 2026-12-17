@@ -16,6 +16,36 @@ pub enum UpdateSupport {
     Download,
 }
 
+
+/// Accent colour advertised by a running Hyprland session (Omarchy themes set
+/// `general:col.active_border`). Returns `#rrggbb` or None outside Hyprland.
+#[tauri::command]
+pub fn system_theme_accent() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let output = std::process::Command::new("hyprctl")
+            .args(["getoption", "general:col.active_border", "-j"])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+        let gradient = value.get("gradient")?.as_str()?;
+        let token = gradient.split_whitespace().next()?;
+        let hex = token.strip_prefix("rgba(").and_then(|s| s.strip_suffix(')')).unwrap_or(token);
+        let hex = hex.trim_start_matches('#');
+        if hex.len() >= 8 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            let rgb = &hex[2..8];
+            return Some(format!("#{rgb}"));
+        }
+        if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Some(format!("#{hex}"));
+        }
+    }
+    None
+}
+
 #[tauri::command]
 pub fn update_support() -> UpdateSupport {
     #[cfg(target_os = "linux")]

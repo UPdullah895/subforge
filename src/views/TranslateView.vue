@@ -40,6 +40,7 @@ import {
 } from "lucide-vue-next";
 
 const props = defineProps<{ initialInput?: string | null }>();
+const emit = defineEmits<{ (e: "translated", output: string): void }>();
 const translateStore = useTranslateStore();
 const appStore = useAppStore();
 
@@ -55,6 +56,9 @@ const activeJob = computed(() =>
 );
 
 const pausedJobId = ref<string | null>(null);
+// job id -> output subtitle path, so a completed job can be opened in the
+// editor without asking the user to find the generated file.
+const jobOutputs = ref<Record<string, string>>({});
 
 async function toggleActiveJobPause() {
   if (!activeJob.value) return;
@@ -170,7 +174,8 @@ async function startTranslation() {
   translating.value = true;
   for (const file of selectedFiles.value) {
     const output = buildOutputPath(file, translateStore.targetLang);
-    await translateStore.startTranslation(file, output);
+    const jobId = await translateStore.startTranslation(file, output);
+    if (jobId) jobOutputs.value[jobId] = output;
   }
   translating.value = false;
 }
@@ -226,6 +231,9 @@ onMounted(async () => {
     "job-completed",
     ({ job_id, status, message }) => {
       translateStore.completeJob(job_id, status as JobStatus, mapJobErrorMessage(message));
+      if (status === "completed" && jobOutputs.value[job_id]) {
+        emit("translated", jobOutputs.value[job_id]);
+      }
     }
   );
 });
@@ -729,6 +737,13 @@ onUnmounted(() => {
                 <p class="text-xs text-text-primary truncate" dir="auto" :title="job.input_file">{{ baseName(job.input_file) }}</p>
                 <p v-if="job.message" class="text-xs text-text-secondary truncate">{{ job.message }}</p>
               </div>
+              <button
+                v-if="job.status === JOB_STATUS.COMPLETED && jobOutputs[job.id]"
+                class="rounded-md border border-border px-2 py-1 text-[11px] text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
+                @click="emit('translated', jobOutputs[job.id])"
+              >
+                {{ t("translate.openInEditor") }}
+              </button>
               <button
                 class="text-text-muted hover:text-text-secondary transition-colors"
                 @click="translateStore.jobs = translateStore.jobs.filter((j) => j.id !== job.id)"

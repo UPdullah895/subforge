@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { apiInvoke } from "../api/client";
 import { open } from "../utils/dialog";
@@ -16,6 +16,11 @@ import {
 } from "lucide-vue-next";
 
 const { t } = useI18n();
+
+const props = defineProps<{
+  initialSubtitle?: string | null;
+  initialVideo?: string | null;
+}>();
 
 interface FpsFix {
   from: number;
@@ -55,9 +60,24 @@ interface SyncResponse {
   deep: DeepCheck | null;
   model: string | null;
 }
+interface RetimeSample {
+  before: number;
+  after: number;
+}
+interface RetimePreview {
+  cue_count: number;
+  first_start_ms: number;
+  last_end_ms: number;
+  first_start_after_ms: number;
+  last_end_after_ms: number;
+  samples: RetimeSample[];
+}
 
-const subtitlePath = ref("");
-const videoPath = ref("");
+// Frame rates the subtitle/video pair most often disagree on.
+const FPS_PRESETS = [23.976, 24, 25, 29.97, 30];
+
+const subtitlePath = ref(props.initialSubtitle ?? "");
+const videoPath = ref(props.initialVideo ?? "");
 const checking = ref(false);
 const deepening = ref(false);
 const error = ref<string | null>(null);
@@ -65,6 +85,38 @@ const result = ref<SyncResponse | null>(null);
 const overwrite = ref(false);
 const fixing = ref(false);
 const fixedPath = ref<string | null>(null);
+const manualOffset = ref(0);
+const manualFromFps = ref(23.976);
+const manualToFps = ref(23.976);
+const manualPreviewing = ref(false);
+const manualFixing = ref(false);
+const manualPreview = ref<RetimePreview | null>(null);
+
+watch(
+  () => props.initialSubtitle,
+  (value) => {
+    if (!value) return;
+    subtitlePath.value = value;
+    result.value = null;
+    fixedPath.value = null;
+    manualPreview.value = null;
+  }
+);
+
+watch(
+  () => props.initialVideo,
+  (value) => {
+    if (!value) return;
+    videoPath.value = value;
+    result.value = null;
+    fixedPath.value = null;
+  }
+);
+
+const manualFpsChanged = computed(() => manualFromFps.value !== manualToFps.value);
+const manualHasChange = computed(
+  () => (Number(manualOffset.value) || 0) !== 0 || manualFpsChanged.value
+);
 
 const verdictLabel = computed(() => {
   const verdict = result.value?.deep?.verdict ?? result.value?.check.verdict;
@@ -109,6 +161,7 @@ async function pickSubtitle() {
     subtitlePath.value = selected;
     result.value = null;
     fixedPath.value = null;
+    manualPreview.value = null;
   }
 }
 
@@ -162,6 +215,51 @@ async function applyFix() {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
     fixing.value = false;
+  }
+}
+
+function adjustManualOffset(delta: number) {
+  manualOffset.value = (Number(manualOffset.value) || 0) + delta;
+}
+
+async function runManualPreview() {
+  if (!subtitlePath.value) return;
+  manualPreviewing.value = true;
+  error.value = null;
+  try {
+    manualPreview.value = await apiInvoke<RetimePreview>("preview_subtitle_retime", {
+      input: subtitlePath.value,
+      milliseconds: Number(manualOffset.value) || 0,
+      fromFps: manualFpsChanged.value ? manualFromFps.value : null,
+      toFps: manualFpsChanged.value ? manualToFps.value : null,
+    });
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    manualPreviewing.value = false;
+  }
+}
+
+async function applyManualFix() {
+  if (!subtitlePath.value || !manualHasChange.value) return;
+  manualFixing.value = true;
+  error.value = null;
+  try {
+    const response = await apiInvoke<{ output_path: string }>("fix_subtitle_sync", {
+      request: {
+        input: subtitlePath.value,
+        output: null,
+        from_fps: manualFpsChanged.value ? manualFromFps.value : null,
+        to_fps: manualFpsChanged.value ? manualToFps.value : null,
+        shift_ms: Number(manualOffset.value) || 0,
+        overwrite: overwrite.value,
+      },
+    });
+    fixedPath.value = response.output_path;
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    manualFixing.value = false;
   }
 }
 </script>
@@ -300,6 +398,134 @@ async function applyFix() {
           <Wand2 v-else class="w-4 h-4" />
           {{ fixing ? t("subtitle.sync.applying") : t("subtitle.sync.apply") }}
         </button>
+      </div>
+    </div>
+
+    <div class="rounded-lg border border-border bg-bg-secondary p-4 space-y-4" data-testid="sync-manual">
+      <h3 class="text-sm font-medium text-text-primary">{{ t("subtitle.sync.manualTitle") }}</h3>
+      <div class="space-y-2">
+        <label
+          for="sync-manual-offset"
+          class="block text-xs font-medium text-text-secondary"
+        >
+          {{ t("subtitle.sync.offsetMs") }}
+        </label>
+        <div class="flex flex-wrap items-center gap-2">
+          <input
+            id="sync-manual-offset"
+            v-model.number="manualOffset"
+            type="number"
+            step="100"
+            dir="ltr"
+            data-testid="sync-manual-offset"
+            class="w-32 px-3 py-2 rounded-lg bg-bg-tertiary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+          />
+          <button
+            v-for="step in [-1000, -100, 100, 1000]"
+            :key="step"
+            type="button"
+            class="px-2.5 py-2 rounded-lg bg-bg-tertiary text-xs text-text-primary hover:bg-bg-hover transition-colors"
+            :data-testid="`sync-manual-step-${step}`"
+            @click="adjustManualOffset(step)"
+          >
+            <span dir="ltr">{{ step > 0 ? "+" : "−" }}{{ Math.abs(step) === 1000 ? `${Math.abs(step) / 1000} s` : `${Math.abs(step)} ms` }}</span>
+          </button>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label
+            for="sync-manual-from"
+            class="block text-xs font-medium text-text-secondary mb-1.5"
+          >
+            {{ t("subtitle.fpsFrom") }}
+          </label>
+          <select
+            id="sync-manual-from"
+            v-model.number="manualFromFps"
+            data-testid="sync-manual-from"
+            class="w-full px-3 py-2 rounded-lg bg-bg-tertiary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+          >
+            <option v-for="fps in FPS_PRESETS" :key="fps" :value="fps">{{ fps }} fps</option>
+          </select>
+        </div>
+        <div>
+          <label
+            for="sync-manual-to"
+            class="block text-xs font-medium text-text-secondary mb-1.5"
+          >
+            {{ t("subtitle.fpsTo") }}
+          </label>
+          <select
+            id="sync-manual-to"
+            v-model.number="manualToFps"
+            data-testid="sync-manual-to"
+            class="w-full px-3 py-2 rounded-lg bg-bg-tertiary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+          >
+            <option v-for="fps in FPS_PRESETS" :key="fps" :value="fps">{{ fps }} fps</option>
+          </select>
+        </div>
+      </div>
+      <label class="flex items-center gap-2 text-xs text-text-secondary">
+        <input v-model="overwrite" type="checkbox" class="accent-accent" />
+        {{ t("subtitle.sync.overwrite") }}
+      </label>
+      <div class="flex flex-wrap items-center gap-3">
+        <button
+          :disabled="!subtitlePath || manualPreviewing"
+          class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-bg-tertiary text-text-primary text-sm font-medium hover:bg-bg-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          data-testid="sync-manual-preview-button"
+          @click="runManualPreview"
+        >
+          <Loader2 v-if="manualPreviewing" class="w-4 h-4 animate-spin" />
+          <Clock v-else class="w-4 h-4" />
+          {{ t("subtitle.sync.preview") }}
+        </button>
+        <button
+          :disabled="!subtitlePath || !manualHasChange || manualFixing"
+          class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-accent text-white text-sm font-medium hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          data-testid="sync-manual-apply"
+          @click="applyManualFix"
+        >
+          <Loader2 v-if="manualFixing" class="w-4 h-4 animate-spin" />
+          <Wand2 v-else class="w-4 h-4" />
+          {{ manualFixing ? t("subtitle.sync.applying") : t("subtitle.sync.apply") }}
+        </button>
+        <span
+          v-if="subtitlePath && !manualHasChange"
+          class="text-xs text-text-muted"
+          data-testid="sync-manual-nothing"
+        >
+          {{ t("subtitle.sync.nothingToApply") }}
+        </span>
+      </div>
+      <div
+        v-if="manualPreview"
+        class="border-t border-border pt-3 space-y-2"
+        data-testid="sync-manual-preview-result"
+      >
+        <p class="text-xs text-text-secondary">
+          {{ t("subtitle.sync.previewResult", {
+            count: manualPreview.cue_count,
+            before: seconds(manualPreview.first_start_ms),
+            after: seconds(manualPreview.first_start_after_ms),
+            before2: seconds(manualPreview.last_end_ms),
+            after2: seconds(manualPreview.last_end_after_ms),
+          }) }}
+        </p>
+        <table v-if="manualPreview.samples.length" class="w-full text-xs" dir="ltr">
+          <tbody>
+            <tr
+              v-for="(sample, i) in manualPreview.samples"
+              :key="i"
+              data-testid="sync-manual-sample"
+            >
+              <td class="py-1 text-text-muted whitespace-nowrap">
+                {{ seconds(sample.before) }} → {{ seconds(sample.after) }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
 

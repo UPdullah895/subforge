@@ -514,6 +514,8 @@ pub struct PipelineRequest {
     hearing_impaired: bool,
     #[serde(default)]
     set_default_subtitle: bool,
+    #[serde(default)]
+    delete_original_after_merge: bool,
 }
 
 async fn extract_lines_async(path: &str) -> Result<Vec<lines::SubtitleLine>, String> {
@@ -970,13 +972,27 @@ pub async fn run_translation_pipeline(
             translated_srt.clone()
         };
 
+        let mut completion_message = format!("Saved to {}", output_path);
+        if req.auto_merge && req.delete_original_after_merge {
+            let original = std::path::Path::new(&req.video_path);
+            let merged = std::path::Path::new(&output_path);
+            if original != merged {
+                match std::fs::remove_file(original) {
+                    Ok(()) => completion_message.push_str(" (original video removed)"),
+                    Err(e) => completion_message.push_str(&format!(" (original video kept: {e})")),
+                }
+            } else {
+                completion_message.push_str(" (original video not removed: output is the source)");
+            }
+        }
+
         {
             let mut q = queue_clone.lock().unwrap();
             q.update_status(&job_id_clone, jobs::JobStatus::Completed);
             q.update_progress(
                 &job_id_clone,
                 100.0,
-                Some(format!("Saved to {}", output_path)),
+                Some(completion_message.clone()),
             );
         }
         jobs::emit_event(
@@ -986,7 +1002,7 @@ pub async fn run_translation_pipeline(
                 job_id: job_id_clone.clone(),
                 status: Some(jobs::JobStatus::Completed),
                 progress: Some(100.0),
-                message: Some(format!("Saved to {}", output_path)),
+                message: Some(completion_message),
                 stage: Some("done".to_string()),
                 output_path: Some(output_path),
                 details: None,

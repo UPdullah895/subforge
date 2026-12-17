@@ -219,7 +219,13 @@ export const commandSchemas: Record<string, z.ZodTypeAny> = {
       source: z.string(),
       matched_via: z.string(),
       sync_verdict: z.string().nullish(),
+      sync_issues: z
+        .array(z.looseObject({ kind: z.string(), message: z.string() }))
+        .optional(),
+      encoding: z.string().nullish(),
+      release_mismatch: z.string().nullish(),
+      warnings: z.array(z.string()).optional(),
     }),
-    z.looseObject({ status: z.literal("not_found") }),
+    z.looseObject({ status: z.literal("not_found"), reason: z.string().optional() }),
   ]),
 };

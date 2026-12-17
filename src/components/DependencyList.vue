@@ -135,7 +135,7 @@ async function copy(item: DepStatus) {
         </p>
         <details v-if="logs[item.id]?.length" class="text-xs text-text-muted">
           <summary class="cursor-pointer">{{ t("deps.details") }}</summary>
-          <pre class="mt-1 max-h-40 overflow-auto whitespace-pre-wrap" dir="ltr">{{ logs[item.id].join("\n") }}</pre>
+          <pre class="mt-1 max-h-40 overflow-auto whitespace-pre-wrap select-text" dir="ltr">{{ logs[item.id].join("\n") }}</pre>
         </details>
       </template>
     </li>

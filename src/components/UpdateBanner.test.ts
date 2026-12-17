@@ -49,6 +49,7 @@ describe("UpdateBanner", () => {
     expect(banner.text()).toContain("9.9.9");
 
     await w.get('[data-testid="update-open"]').trigger("click");
+    await w.get('[data-testid="update-confirm-download"]').trigger("click");
     expect(openExternal).toHaveBeenCalledWith("https://example.test/release");
   });
 

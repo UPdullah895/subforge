@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch, onMounted, onUnmounted } from "vue";
+import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { useAppStore } from "./stores/appStore";
 import { useToastStore } from "./stores/toastStore";
@@ -17,7 +17,9 @@ import DependencyBanner from "./components/DependencyBanner.vue";
 import UpdateBanner from "./components/UpdateBanner.vue";
 import WebFilePicker from "./components/WebFilePicker.vue";
 import ResizeHandles from "./components/ResizeHandles.vue";
+import BatchJobsPanel from "./components/BatchJobsPanel.vue";
 import AppSidebar from "./components/AppSidebar.vue";
+import ContextMenu from "./components/ContextMenu.vue";
 import HomeView from "./views/HomeView.vue";
 import EditorView from "./views/EditorView.vue";
 import SubtitleView from "./views/SubtitleView.vue";
@@ -36,7 +38,7 @@ const currentView = computed(() => appStore.view);
 // style.css themes via a [data-theme="light"] selector on the root element —
 // this is the only place that attribute gets set from app state.
 watch(
-  () => appStore.theme,
+  () => appStore.resolvedTheme,
   (theme) => {
     document.documentElement.dataset.theme = theme;
   },
@@ -60,6 +62,19 @@ const notifications = useNotificationStore();
 const updateStore = useUpdateStore();
 let unlistenDeps: (() => void) | null = null;
 let unlistenJobs: (() => void) | null = null;
+const appMenu = ref<{ x: number; y: number } | null>(null);
+
+function onAppContextMenu(event: MouseEvent): void {
+  if (event.defaultPrevented) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+  event.preventDefault();
+  appMenu.value = { x: event.clientX, y: event.clientY };
+}
+
+function selectAppMenu(id: string): void {
+  if (id === "reload") window.location.reload();
+}
 
 interface JobCompletedPayload {
   job_id: string;
@@ -71,6 +86,7 @@ interface JobCompletedPayload {
 }
 
 onMounted(async () => {
+  window.addEventListener("contextmenu", onAppContextMenu);
   appStore.loadConfig();
   statsStore.load();
   depsStore.check();
@@ -120,6 +136,7 @@ watch(
 );
 
 onUnmounted(() => {
+  window.removeEventListener("contextmenu", onAppContextMenu);
   unlistenJobs?.();
   unlistenDeps?.();
 });
@@ -128,12 +145,21 @@ onUnmounted(() => {
 <template>
   <div class="flex flex-col h-full bg-bg-primary">
     <ResizeHandles />
+    <ContextMenu
+      v-if="appMenu"
+      :x="appMenu.x"
+      :y="appMenu.y"
+      :items="[{ id: 'reload', label: t('app.reloadPage') }]"
+      @select="selectAppMenu"
+      @close="appMenu = null"
+    />
     <WebFilePicker />
     <ToastHost />
     <TitleBar />
     <DependencyBanner />
     <UpdateBanner />
     <DependencyDialog />
+    <BatchJobsPanel />
     <div class="flex flex-1 min-h-0">
       <AppSidebar :current="currentView" @navigate="appStore.navigate($event)" />
       <main class="flex-1 min-w-0 overflow-hidden">

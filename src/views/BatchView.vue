@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { open } from "../utils/dialog";
+import { lastDirectory, rememberPath } from "../utils/lastDir";
 import { useBatchStore } from "../stores/batchStore";
 import DropOverlay from "../components/DropOverlay.vue";
 import { useFileDrop } from "../composables/useFileDrop";
@@ -77,8 +78,10 @@ async function pickDirectory() {
   const selected = await open({
     multiple: false,
     directory: true,
+    defaultPath: lastDirectory(),
   });
   if (selected && typeof selected === "string") {
+    rememberPath(selected);
     await batchStore.scanDirectory(selected);
   }
 }
@@ -98,9 +101,11 @@ async function confirmExtractLanguages(languages: string[], destination: "beside
   const outputDir = await open({
     multiple: false,
     directory: true,
+    defaultPath: lastDirectory(),
     title: "Select output directory for extracted subtitles",
   });
   if (outputDir && typeof outputDir === "string") {
+    rememberPath(outputDir);
     await batchStore.batchExtract(outputDir, languages);
   }
 }
@@ -119,6 +124,10 @@ function openMergeSubs(files: string[]) {
 
 function openBatchMergeSubs() {
   openMergeSubs(Array.from(batchStore.selectedFiles));
+}
+
+function openInEditor(path: string): void {
+  appStore.openInEditor(path);
 }
 
 function toggleSelection(path: string) {
@@ -247,6 +256,7 @@ onMounted(() => {
           @rename="(path) => openRenameModal([path])"
           @auto-translate="(path) => openTranslateModal([path])"
           @merge-subs="(path) => openMergeSubs([path])"
+          @open-editor="openInEditor"
         />
       </template>
 

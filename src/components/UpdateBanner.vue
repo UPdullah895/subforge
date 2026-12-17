@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
+import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { Download, RotateCw, X } from "lucide-vue-next";
 import { useUpdateStore } from "../stores/updateStore";
 
 const { t } = useI18n();
 const update = useUpdateStore();
+const downloadOpen = ref(false);
+function onMainAction(): void {
+  if (update.available?.mode === "download") downloadOpen.value = true;
+  else void update.install();
+}
 
 // Fire and forget: a failed or slow check must never delay the window. Force it
 // once per launch: the daily throttle is for re-checks, not for startup.
@@ -58,7 +63,7 @@ onMounted(() => {
           data-testid="update-open"
           class="flex items-center gap-1.5 rounded-md bg-accent px-3 py-1 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60"
           :disabled="update.phase !== 'idle'"
-          @click="update.install()"
+          @click="onMainAction"
         >
           <Download :size="13" />
           {{ update.available.mode === "download" ? t("update.open") : t("update.install") }}
@@ -78,5 +83,22 @@ onMounted(() => {
     <p v-if="update.lastError" class="mt-1 text-error">
       {{ t("update.failed", { error: update.lastError }) }}
     </p>
+  </div>
+
+  <div v-if="downloadOpen" class="fixed inset-0 z-[150] flex items-center justify-center bg-black/70 p-4" @click.self="downloadOpen = false">
+    <div class="w-[min(520px,94vw)] rounded-xl border border-border bg-bg-primary p-4 shadow-2xl">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-sm font-semibold text-text-primary">{{ t("update.available", { version: update.available?.version ?? "" }) }}</h3>
+        <button class="rounded p-1 text-text-muted hover:bg-bg-hover" @click="downloadOpen = false">✕</button>
+      </div>
+      <p v-if="update.available?.notes" class="mt-3 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg bg-bg-secondary p-3 text-xs text-text-secondary" dir="auto">{{ update.available.notes }}</p>
+      <p class="mt-3 text-xs text-text-muted">{{ t("update.settingsDesc") }}</p>
+      <div class="mt-4 flex justify-end gap-2">
+        <button class="rounded-md border border-border px-3 py-1.5 text-xs text-text-secondary hover:bg-bg-hover" @click="downloadOpen = false">{{ t("common.cancel") }}</button>
+        <button data-testid="update-confirm-download" class="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white" @click="downloadOpen = false; update.install()">
+          <Download :size="13" /> {{ t("update.open") }}
+        </button>
+      </div>
+    </div>
   </div>
 </template>

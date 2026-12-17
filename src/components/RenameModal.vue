@@ -2,7 +2,7 @@
 import { ref, computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useToastStore } from "../stores/toastStore";
-import { Search, Loader2, AlertTriangle, Check } from "lucide-vue-next";
+import { Search, Loader2, AlertTriangle, Check, HelpCircle } from "lucide-vue-next";
 import Modal from "./Modal.vue";
 import { useRenameStore, type Episode } from "../stores/renameStore";
 
@@ -44,6 +44,7 @@ watch(
       renameStore.manualNames[f] = fileBaseName(f);
     }
     if (props.files.length > 0) {
+      renameStore.suggestManualSetup(props.files);
       await renameStore.guessQueryFrom(props.files[0]);
     }
   }
@@ -147,35 +148,169 @@ async function confirmRename() {
 
       <!-- Manual mode -->
       <div v-if="renameStore.mode === 'manual'" class="space-y-3">
-        <div class="p-3 rounded-lg bg-bg-secondary border border-border space-y-2">
-          <label class="block text-xs font-medium text-text-secondary">{{ t("rename.manualName") }}</label>
-          <input
-            v-model="renameStore.manualPatternName"
-            type="text"
-            :placeholder="t('rename.manualNamePlaceholder')"
-            class="w-full px-3 py-2 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
-          />
-          <label class="block text-xs font-medium text-text-secondary">{{ t("rename.pattern") }}</label>
-          <input
-            v-model="renameStore.manualPattern"
-            type="text"
-            class="w-full px-3 py-2 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
-          />
-          <div class="flex flex-wrap items-center gap-1.5">
-            <button
-              v-for="tok in manualTokens"
-              :key="tok"
-              class="px-2 py-1 rounded bg-bg-tertiary text-text-secondary text-xs hover:bg-bg-hover transition-colors"
-              @click="insertManualToken(tok)"
-            >
-              {{ tok }}
-            </button>
-            <button
-              class="ml-auto px-3 py-1.5 rounded-md bg-accent text-white text-xs font-medium hover:bg-accent-hover transition-colors"
-              @click="applyManualPattern"
-            >
-              {{ t("rename.applyToAll") }}
-            </button>
+        <div class="p-3 rounded-lg bg-bg-secondary border border-border space-y-3">
+          <div>
+            <label class="block text-xs font-medium text-text-secondary">{{ t("rename.manualName") }}</label>
+            <input
+              v-model="renameStore.manualPatternName"
+              type="text"
+              data-testid="rename-series-name"
+              :placeholder="t('rename.manualNamePlaceholder')"
+              class="w-full px-3 py-2 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+            />
+          </div>
+
+          <div>
+            <label class="flex items-center gap-1.5 text-xs font-medium text-text-secondary">
+              {{ t("rename.sourcePattern") }}
+              <span class="text-text-muted" :title="t('rename.sourcePatternHint')"><HelpCircle class="h-3.5 w-3.5" /></span>
+            </label>
+            <input
+              v-model="renameStore.manualInputPattern"
+              type="text"
+              data-testid="rename-source-pattern"
+              :placeholder="t('rename.sourcePatternPlaceholder')"
+              class="w-full px-3 py-2 rounded-lg bg-bg-primary border border-border font-mono text-xs text-text-primary focus:outline-none focus:border-accent"
+            />
+            <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <button
+                v-for="p in ['S{s}E{e}', '{s}x{e}', 'E{e}', '- {e} -', '[{e}]']"
+                :key="p"
+                type="button"
+                class="px-2 py-1 rounded bg-bg-tertiary font-mono text-[10px] text-text-secondary hover:bg-bg-hover transition-colors"
+                @click="renameStore.manualInputPattern = p"
+              >
+                {{ p }}
+              </button>
+              <button
+                type="button"
+                class="px-2 py-1 rounded bg-bg-tertiary text-[10px] text-text-secondary hover:bg-bg-hover transition-colors"
+                @click="renameStore.manualInputPattern = 'auto'"
+              >
+                {{ t("rename.autoDetect") }}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <label class="flex items-center gap-1.5 text-xs font-medium text-text-secondary">
+                  {{ t("rename.seasonRanges") }}
+                  <span class="text-text-muted" :title="`${t('rename.seasonRangesHint')} ${t('rename.seasonExample')}`"><HelpCircle class="h-3.5 w-3.5" /></span>
+                </label>
+              </div>
+              <button
+                type="button"
+                class="rounded border border-border px-2 py-1 text-[10px] text-text-secondary hover:bg-bg-hover"
+                @click="renameStore.addSeasonRule()"
+              >
+                + {{ t("rename.addSeason") }}
+              </button>
+            </div>
+            <div class="mt-2 overflow-x-auto rounded-md border border-border bg-bg-primary">
+              <table class="w-full min-w-[430px] text-[10px]">
+                <thead class="border-b border-border text-text-muted">
+                  <tr>
+                    <th class="px-2 py-1.5 text-start font-medium">{{ t("rename.season") }}</th>
+                    <th class="px-2 py-1.5 text-start font-medium">{{ t("rename.fromEpisode") }}</th>
+                    <th class="px-2 py-1.5 text-start font-medium">{{ t("rename.toEpisode") }}</th>
+                    <th class="px-2 py-1.5 text-start font-medium">{{ t("rename.startEpisode") }}</th>
+                    <th class="w-7" />
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(rule, idx) in renameStore.manualSeasonRules" :key="idx" class="border-b border-border/60 last:border-0">
+                    <td class="p-1">
+                      <input
+                        v-model.number="rule.season"
+                        type="number"
+                        min="1"
+                        data-testid="rename-rule-season"
+                        class="w-14 rounded border border-border bg-bg-secondary px-1.5 py-1 text-center font-mono text-text-primary outline-none focus:border-accent"
+                      />
+                    </td>
+                    <td class="p-1">
+                      <input
+                        v-model.number="rule.from"
+                        type="number"
+                        min="1"
+                        data-testid="rename-rule-from"
+                        class="w-16 rounded border border-border bg-bg-secondary px-1.5 py-1 text-center font-mono text-text-primary outline-none focus:border-accent"
+                      />
+                    </td>
+                    <td class="p-1">
+                      <input
+                        v-model.number="rule.to"
+                        type="number"
+                        min="1"
+                        data-testid="rename-rule-to"
+                        class="w-16 rounded border border-border bg-bg-secondary px-1.5 py-1 text-center font-mono text-text-primary outline-none focus:border-accent"
+                      />
+                    </td>
+                    <td class="p-1">
+                      <input
+                        v-model.number="rule.start"
+                        type="number"
+                        min="1"
+                        data-testid="rename-rule-start"
+                        class="w-16 rounded border border-border bg-bg-secondary px-1.5 py-1 text-center font-mono text-text-primary outline-none focus:border-accent"
+                      />
+                    </td>
+                    <td class="p-1 text-center">
+                      <button
+                        v-if="renameStore.manualSeasonRules.length > 1"
+                        type="button"
+                        class="text-text-muted hover:text-error"
+                        :title="t('rename.removeSeason')"
+                        @click="renameStore.removeSeasonRule(idx)"
+                      >
+                        ×
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <label class="flex items-center gap-1.5 text-xs font-medium text-text-secondary">
+              {{ t("rename.fallbackStart") }}
+              <span class="text-text-muted" :title="t('rename.fallbackStartHint')"><HelpCircle class="h-3.5 w-3.5" /></span>
+            </label>
+            <input
+              v-model.number="renameStore.manualFallbackStart"
+              type="number"
+              min="1"
+              class="mt-1 w-20 rounded border border-border bg-bg-primary px-2 py-1 text-center font-mono text-xs text-text-primary outline-none focus:border-accent"
+            />
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-text-secondary">{{ t("rename.pattern") }}</label>
+            <input
+              v-model="renameStore.manualPattern"
+              type="text"
+              data-testid="rename-output-pattern"
+              class="w-full px-3 py-2 rounded-lg bg-bg-primary border border-border font-mono text-xs text-text-primary focus:outline-none focus:border-accent"
+            />
+            <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+              <button
+                v-for="tok in manualTokens"
+                :key="tok"
+                class="px-2 py-1 rounded bg-bg-tertiary text-text-secondary text-xs hover:bg-bg-hover transition-colors"
+                @click="insertManualToken(tok)"
+              >
+                {{ tok }}
+              </button>
+              <button
+                class="ms-auto px-3 py-1.5 rounded-md bg-accent text-white text-xs font-medium hover:bg-accent-hover transition-colors"
+                @click="applyManualPattern"
+              >
+                {{ t("rename.applyToAll") }}
+              </button>
+            </div>
           </div>
         </div>
 

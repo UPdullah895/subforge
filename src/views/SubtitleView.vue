@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { open, save } from "../utils/dialog";
 import { apiInvoke } from "../api/client";
@@ -34,6 +34,30 @@ import {
 const subtitleStore = useSubtitleStore();
 const appStore = useAppStore();
 const activeTab = ref<"tracks" | "merge" | "convert" | "clean" | "sync">("tracks");
+
+interface PendingSyncTools {
+  subtitle: string;
+  video: string;
+}
+
+const syncPrefill = ref<PendingSyncTools | null>(null);
+
+function takePendingSyncTools() {
+  const store = appStore as unknown as {
+    pendingSyncTools?: PendingSyncTools | null;
+  };
+  if (!store.pendingSyncTools) return;
+  syncPrefill.value = store.pendingSyncTools;
+  store.pendingSyncTools = null;
+  activeTab.value = "sync";
+}
+
+watch(
+  () => appStore.view,
+  (view) => {
+    if (view === "subtitle") takePendingSyncTools();
+  }
+);
 const selectedFiles = ref<string[]>([]);
 const activeFile = ref<string | null>(null);
 const batchLoading = ref(false);
@@ -68,6 +92,38 @@ const convertError = ref<string | null>(null);
 const convertSuccess = ref(false);
 // Path handed to the Clean panel when a subtitle is dropped on the Clean tab.
 const cleanDropPath = ref("");
+const loadWarnings = ref<string[]>([]);
+let warningRequest = 0;
+
+function warningLabel(warning: string): string {
+  const prefix = "Decoded from ";
+  if (warning.startsWith(prefix)) {
+    return t("editor.warningEncoding", { encoding: warning.slice(prefix.length) });
+  }
+  if (warning === "The file starts with a byte-order mark") return t("editor.warningBom");
+  if (warning === "Windows line endings were normalised") return t("editor.warningCrlf");
+  return warning;
+}
+
+async function reportSubtitleWarnings(path: string | null): Promise<void> {
+  const request = ++warningRequest;
+  if (!path) {
+    loadWarnings.value = [];
+    return;
+  }
+  try {
+    const loaded = await apiInvoke<{ warnings?: string[] }>("editor_load_subtitle", {
+      path,
+    });
+    if (request === warningRequest) loadWarnings.value = loaded?.warnings ?? [];
+  } catch {
+    if (request === warningRequest) loadWarnings.value = [];
+  }
+}
+
+watch(cleanDropPath, (path) => {
+  if (path) void reportSubtitleWarnings(path);
+});
 
 const MEDIA_EXTS = ["mkv", "mp4", "avi", "mov", "wmv", "flv", "webm"];
 const SUB_EXTS = ["srt", "ass", "ssa", "vtt"];
@@ -104,6 +160,7 @@ async function onFilesDropped(dropped: string[]) {
 
   if (subtitles.length > 0) {
     const [first] = subtitles;
+    void reportSubtitleWarnings(first);
     if (activeTab.value === "merge") {
       mergeSubtitlePath.value = first;
     } else if (activeTab.value === "convert") {
@@ -215,7 +272,10 @@ async function pickMergeSubtitle() {
     directory: false,
     filters: [{ name: t("subtitle.subtitleFile"), extensions: ["srt", "ass", "ssa", "vtt"] }],
   });
-  if (selected && typeof selected === "string") mergeSubtitlePath.value = selected;
+  if (selected && typeof selected === "string") {
+    mergeSubtitlePath.value = selected;
+    void reportSubtitleWarnings(selected);
+  }
 }
 
 async function runMerge() {
@@ -259,7 +319,10 @@ async function pickConvertInput() {
     directory: false,
     filters: [{ name: t("subtitle.subtitleFileLabel"), extensions: ["srt", "ass", "ssa", "vtt"] }],
   });
-  if (selected && typeof selected === "string") convertInputPath.value = selected;
+  if (selected && typeof selected === "string") {
+    convertInputPath.value = selected;
+    void reportSubtitleWarnings(selected);
+  }
 }
 
 async function runConvert() {
@@ -359,6 +422,7 @@ async function runStretch() {
 
 onMounted(() => {
   appStore.discoverTools();
+  takePendingSyncTools();
 });
 </script>
 
@@ -464,6 +528,24 @@ onMounted(() => {
         <div class="flex items-center gap-2">
           <div :class="['w-2 h-2 rounded-full', appStore.toolRegistry.ffmpeg.available ? 'bg-success' : 'bg-error']" />
           <span class="text-xs text-text-secondary">ffmpeg</span>
+        </div>
+      </div>
+
+      <div
+        v-if="loadWarnings.length"
+        data-testid="subtitle-load-warnings"
+        class="flex items-start gap-3 rounded-lg bg-accent/10 border border-accent/20 px-4 py-3 text-xs text-text-secondary"
+      >
+        <Info class="w-4 h-4 text-accent shrink-0 mt-0.5" />
+        <div class="min-w-0 flex-1 select-text">
+          <p class="font-medium text-text-primary">
+            {{ t("editor.loadWarnings", { count: loadWarnings.length }) }}
+          </p>
+          <ul class="mt-1 list-disc space-y-0.5 ps-4">
+            <li v-for="(warning, index) in loadWarnings" :key="index">
+              {{ warningLabel(warning) }}
+            </li>
+          </ul>
         </div>
       </div>
 
@@ -759,7 +841,10 @@ onMounted(() => {
       </template>
 
       <template v-if="activeTab === 'sync'">
-        <SyncCheckPanel />
+        <SyncCheckPanel
+          :initial-subtitle="syncPrefill?.subtitle"
+          :initial-video="syncPrefill?.video"
+        />
       </template>
     </div>
   </div>

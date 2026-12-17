@@ -1,6 +1,10 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+fn default_theme() -> String {
+    "system".to_string()
+}
+
 fn default_language() -> String {
     "en".to_string()
 }
@@ -22,6 +26,7 @@ pub const CURRENT_CONFIG_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
+    #[serde(default = "default_theme")]
     pub theme: String,
     // Falls back to "en" for config files saved before this field existed.
     // This struct shares config.json on disk with src-tauri's AppConfig
@@ -77,7 +82,7 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            theme: "dark".to_string(),
+            theme: default_theme(),
             language: default_language(),
             mkvmerge_path: None,
             mkvextract_path: None,

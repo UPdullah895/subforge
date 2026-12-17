@@ -3,18 +3,11 @@ import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RefreshCw } from "lucide-vue-next";
 import Modal from "./Modal.vue";
-import { apiInvoke } from "../api/client";
-import { apiListen } from "../api/events";
 import { useBatchStore } from "../stores/batchStore";
 import { useAppStore } from "../stores/appStore";
-import {
-  useTranslateStore,
-  type EngineType,
-  isFatalEngineError,
-  mapJobErrorMessage,
-} from "../stores/translateStore";
+import { useBatchJobsStore, type BatchJob, type BatchStage } from "../stores/batchJobsStore";
 import { useSubtitleSourcesStore } from "../stores/subtitleSourcesStore";
-import { useJobQueue } from "../composables/useJobQueue";
+import { useTranslateStore, type EngineType } from "../stores/translateStore";
 import { isDeeplSupported } from "../utils/languageNames";
 import {
   AlertTriangle,
@@ -38,10 +31,10 @@ const emit = defineEmits<{
 }>();
 
 const batchStore = useBatchStore();
+const batchJobsStore = useBatchJobsStore();
+const subtitleSourcesStore = useSubtitleSourcesStore();
 const translateStore = useTranslateStore();
 const appStore = useAppStore();
-const subtitleSourcesStore = useSubtitleSourcesStore();
-const { cancelJob, pauseJob, resumeJob } = useJobQueue();
 
 const languageOptions = [
   { code: "en", label: "English" },
@@ -86,6 +79,7 @@ const LANG_ALIASES: Record<string, string[]> = {
 const sourceLang = ref("en");
 const targetLangs = ref<string[]>(["ar"]);
 const autoMerge = ref(true);
+const deleteOriginal = ref(false);
 const setDefaultSubtitle = ref(false);
 const provider = ref<EngineType>("ollama");
 const starting = ref(false);
@@ -97,39 +91,10 @@ const probed = ref(false);
 // track matching the chosen source language (see `ambiguousFiles`).
 const selectedTrackId = reactive<Record<string, number>>({});
 
-type FileStage =
-  | "queued"
-  | "searching"
-  | "extracting"
-  | "translating"
-  | "merging"
-  | "done"
-  | "error"
-  | "cancelled"
-  // Not attempted because an earlier file hit an error that no retry can fix (e.g. the model
-  // does not fit in the GPU's memory).
-  | "skipped";
-
-interface FileJob {
-  path: string;
-  lang: string;
-  name: string;
-  jobId?: string;
-  stage: FileStage;
-  progress: number;
-  message?: string;
-  paused: boolean;
-  /** No subtitle track: the fix is Speech to Text, not another engine. */
-  needsTranscription?: boolean;
-}
-
-const fileJobs = ref<FileJob[]>([]);
-let unlistenProgress: (() => void) | null = null;
-let unlistenCompleted: (() => void) | null = null;
-
 const providerOptions = computed(() => {
   const list: { id: EngineType; label: string }[] = [];
-  if (ollamaAvailable.value) list.push({ id: "ollama", label: "Ollama" });
+  // Always list Ollama so the user can select it and see why it is unavailable.
+  list.push({ id: "ollama", label: "Ollama" });
   if (libreAvailable.value) list.push({ id: "libretranslate", label: "LibreTranslate" });
   // Cloud providers stay selectable without a key: their key field is in this
   // dialog, so a wrong/missing key can be fixed here instead of sending the
@@ -142,8 +107,14 @@ const providerOptions = computed(() => {
   return list;
 });
 
+const ollamaUnavailable = computed(
+  () => probed.value && provider.value === "ollama" && !ollamaAvailable.value
+);
+
 const missingApiKey = computed(() => {
   switch (provider.value) {
+    case "ollama":
+      return ollamaUnavailable.value;
     case "deepl":
       return !translateStore.deeplKey.trim();
     case "openai":
@@ -160,7 +131,8 @@ const missingApiKey = computed(() => {
   }
 });
 
-const running = computed(() => fileJobs.value.length > 0);
+const running = computed(() => batchJobsStore.running);
+const overallProgress = computed(() => batchJobsStore.overallProgress);
 
 interface TrackCandidate {
   id: number;
@@ -270,7 +242,6 @@ watch(
   () => props.open,
   async (isOpen) => {
     if (!isOpen) return;
-    fileJobs.value = [];
     probed.value = false;
     for (const key of Object.keys(selectedTrackId)) delete selectedTrackId[key];
 
@@ -310,21 +281,8 @@ function toggleTargetLang(code: string) {
   else targetLangs.value.push(code);
 }
 
-function findSubtitleTrack(path: string): number | null {
-  if (selectedTrackId[path] != null) return selectedTrackId[path];
-  const file = batchStore.scannedFiles.find((f) => f.path === path);
-  if (!file) return null;
-  const subs = file.tracks.filter((tr) => tr.track_type === "subtitles");
-  if (subs.length === 0) return null;
-  const aliases = LANG_ALIASES[sourceLang.value] ?? [sourceLang.value];
-  const matching = bestFirst(
-    subs.filter((tr) => aliases.includes((tr.properties?.language || "").toLowerCase()))
-  )[0];
-  return (matching ?? subs[0]).id;
-}
-
 /** A subtitle-less file cannot be translated; send it where it can be fixed. */
-function sendToTranscribe(job: FileJob) {
+function sendToTranscribe(job: BatchJob) {
   appStore.openInTranscribe(job.path);
   close();
 }
@@ -339,202 +297,113 @@ async function persistDefaults() {
 
 async function startPipeline() {
   starting.value = true;
-  await persistDefaults();
-
-  fileJobs.value = [];
-  for (const path of props.files) {
-    const file = batchStore.scannedFiles.find((f) => f.path === path);
-    for (const lang of targetLangs.value) {
-      fileJobs.value.push({
-        path,
-        lang,
-        name: `${file?.name ?? path} → ${lang.toUpperCase()}`,
-        stage: "queued",
-        progress: 0,
-        paused: false,
-      });
-    }
-  }
-
-  unlistenProgress = await apiListen<{
-    job_id: string;
-    stage?: string;
-    progress: number;
-    message?: string;
-  }>("job-progress", ({ job_id, stage, progress, message }) => {
-    const job = fileJobs.value.find((f) => f.jobId === job_id);
-    if (job) {
-      if (stage) job.stage = stage as FileStage;
-      job.progress = progress;
-      if (message) job.message = message;
-    }
-  });
-
-  unlistenCompleted = await apiListen<{
-    job_id: string;
-    status: string;
-    stage?: string;
-    message?: string;
-  }>("job-completed", ({ job_id, status, message }) => {
-    const job = fileJobs.value.find((f) => f.jobId === job_id);
-    if (job) {
-      job.stage = status === "completed" ? "done" : status === "cancelled" ? "cancelled" : "error";
-      job.progress = 100;
-      if (status === "cancelled") {
-        job.message = message;
-      } else {
-        const mapped = mapJobErrorMessage(message);
-        if (mapped) job.message = mapped;
-      }
-    }
-  });
-
-  for (let index = 0; index < fileJobs.value.length; index += 1) {
-    const job = fileJobs.value[index];
-    if (subtitleSourcesStore.searchEnabled()) {
-      job.stage = "searching";
-      const metadata = batchStore.resolvedMetadata[job.path];
-      let title: string | undefined = metadata?.title;
-      let year = metadata?.year;
-      let season = metadata?.season;
-      let episode = metadata?.episode;
-
-      if (!title) {
-        try {
-          const fileName = job.path.split(/[/\\]/).pop() || job.path;
-          const parsed = await apiInvoke<{
-            series_guess: string;
-            season?: number;
-            episode?: number;
-          }>("parse_filename", { name: fileName });
-          title = parsed.series_guess;
-          season = parsed.season;
-          episode = parsed.episode;
-        } catch {
-          title = undefined;
-        }
-      }
-
-      if (title) {
-        try {
-          const result = await subtitleSourcesStore.searchOnlineSubtitle({
-            video_path: job.path,
-            title,
-            year,
-            season,
-            episode,
-            language: job.lang,
-          });
-          if (result.status === "found") {
-            job.stage = "done";
-            job.progress = 100;
-            // Flag a release that probably does not match this file instead of
-            // silently using it.
-            const timing = result.sync_verdict && result.sync_verdict !== "good";
-            job.message = timing
-              ? t("autoTranslate.foundOnlineTiming", {
-                  source: result.source,
-                  verdict: t(`subtitle.sync.verdict_${result.sync_verdict}`),
-                })
-              : t("autoTranslate.foundOnline", { source: result.source });
-            batchStore.upsertExternalSub(job.path, job.lang, "ok");
-            continue;
-          }
-        } catch {
-          // Search failures fall through to translation — never block the
-          // pipeline on a source being down.
-        }
-      }
-    }
-
-    const trackId = findSubtitleTrack(job.path);
-    if (trackId === null) {
-      job.stage = "error";
-      job.message = t("autoTranslate.noSubtitleTrackUseTranscribe");
-      job.needsTranscription = true;
-      continue;
-    }
-
-    const request: Record<string, unknown> = {
-      video_path: job.path,
-      track_id: trackId,
-      engine: provider.value,
-      source_lang: sourceLang.value,
-      target_lang: job.lang,
-      auto_merge: autoMerge.value,
-      set_default_subtitle: autoMerge.value && setDefaultSubtitle.value,
-    };
-    if (provider.value === "ollama") {
-      request.host = translateStore.ollamaHost;
-      request.model = translateStore.selectedOllamaModel || null;
-    } else if (provider.value === "libretranslate") request.host = translateStore.libreHost;
-    else if (provider.value === "deepl") request.api_key = translateStore.deeplKey;
-    else if (provider.value === "openai") {
-      request.api_key = translateStore.openaiKey;
-      request.model = translateStore.openaiModel;
-    } else if (provider.value === "opencode") {
-      request.api_key = translateStore.opencodeKey;
-      request.model = translateStore.opencodeModel;
-    } else if (provider.value === "gemini") {
-      request.api_key = translateStore.geminiKey;
-      request.model = translateStore.geminiModel;
-    } else if (provider.value === "google") request.api_key = translateStore.googleApiKey;
-
-    try {
-      const jobId = await apiInvoke<string>("run_translation_pipeline", { request });
-      job.jobId = jobId;
-      job.stage = "extracting";
-      await batchStore.registerPipelineJob(jobId, job.path, job.lang);
-    } catch (e) {
-      const raw = e instanceof Error ? e.message : String(e);
-      job.stage = "error";
-      job.message = mapJobErrorMessage(raw);
-      // A GPU that is out of memory will stay out of memory: the next file fails the same way,
-      // so say it once instead of filling the list with the same paragraph.
-      if (isFatalEngineError(raw)) {
-        for (const remaining of fileJobs.value.slice(index + 1)) {
-          remaining.stage = "skipped";
-          remaining.progress = 0;
-          remaining.message = t("autoTranslate.skippedAfterFatal");
-        }
-        break;
-      }
-    }
+  try {
+    await persistDefaults();
+    subtitleSourcesStore.clearDownloadReports();
+    await batchJobsStore.start(
+      {
+        provider: provider.value,
+        sourceLang: sourceLang.value,
+        targetLangs: [...targetLangs.value],
+        autoMerge: autoMerge.value,
+        deleteOriginal: deleteOriginal.value,
+        setDefaultSubtitle: setDefaultSubtitle.value,
+        trackIds: { ...selectedTrackId },
+      },
+      props.files
+    );
+  } finally {
+    starting.value = false;
   }
 }
 
 function close() {
-  if (unlistenProgress) unlistenProgress();
-  if (unlistenCompleted) unlistenCompleted();
-  unlistenProgress = null;
-  unlistenCompleted = null;
-  fileJobs.value = [];
-  starting.value = false;
   emit("close");
 }
 
-function stageLabel(stage: FileStage): string {
+function stageLabel(stage: BatchStage): string {
   return t(`autoTranslate.stage.${stage}`);
 }
 
-function isJobActive(job: FileJob): boolean {
-  return !!job.jobId && !["done", "error", "cancelled"].includes(job.stage);
+function isJobActive(job: BatchJob): boolean {
+  return !!job.jobId && !["done", "error", "cancelled", "skipped"].includes(job.stage);
 }
 
-async function togglePauseJob(job: FileJob) {
-  if (!job.jobId) return;
-  if (job.paused) {
-    await resumeJob(job.jobId);
-    job.paused = false;
-  } else {
-    await pauseJob(job.jobId);
-    job.paused = true;
+const UNPARSED_WARNING = "could not parse the subtitle; saved unchanged";
+
+function downloadNotices(job: BatchJob): string[] {
+  if (job.stage !== "done") return [];
+  const report = subtitleSourcesStore.downloadReportFor(job.path, job.lang);
+  if (!report) return [];
+  const notices: string[] = [];
+  if (report.encoding && report.encoding.toLowerCase() !== "utf-8") {
+    notices.push(
+      t("autoTranslate.encodingConverted", { encoding: report.encoding })
+    );
   }
+  if (report.warnings.length > 0) {
+    notices.push(
+      t("autoTranslate.downloadWarnings", { count: report.warnings.length })
+    );
+    for (const warning of report.warnings) {
+      notices.push(
+        warning === UNPARSED_WARNING ? t("autoTranslate.unparsed") : warning
+      );
+    }
+  }
+  return notices;
 }
 
-async function stopJob(job: FileJob) {
-  if (!job.jobId) return;
-  await cancelJob(job.jobId);
+interface SyncWarning {
+  verdict: string | null;
+  verdictLabel: string;
+  issues: string[];
+  releaseMismatch: string | null;
+}
+
+function syncWarning(job: BatchJob): SyncWarning | null {
+  if (job.stage !== "done") return null;
+  const report = subtitleSourcesStore.downloadReportFor(job.path, job.lang);
+  if (!report) return null;
+  const verdict = report.sync_verdict ?? null;
+  const issues = report.sync_issues.map((issue) => issue.message);
+  const releaseMismatch = report.release_mismatch ?? null;
+  const hasProblem =
+    (verdict !== null && verdict !== "good") ||
+    issues.length > 0 ||
+    releaseMismatch !== null;
+  if (!hasProblem) return null;
+  return {
+    verdict,
+    verdictLabel: verdict
+      ? t(`subtitle.sync.verdict_${verdict}`)
+      : t("subtitle.sync.verdict_uncertain"),
+    issues,
+    releaseMismatch,
+  };
+}
+
+function withoutExtension(path: string): string {
+  const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const dot = path.lastIndexOf(".");
+  return dot > slash ? path.slice(0, dot) : path;
+}
+
+function downloadedSubtitlePath(job: BatchJob): string {
+  const file = batchStore.scannedFiles.find((entry) => entry.path === job.path);
+  const external = file?.external_subs.find((entry) => entry.lang === job.lang);
+  if (external?.path) return external.path;
+  return `${withoutExtension(job.path)}.${job.lang}.srt`;
+}
+
+function openSyncTools(job: BatchJob) {
+  const subtitle = downloadedSubtitlePath(job);
+  const store = appStore as unknown as {
+    pendingSyncTools?: { subtitle: string; video: string } | null;
+  };
+  store.pendingSyncTools = { subtitle, video: job.path };
+  appStore.navigate("subtitle");
+  close();
 }
 </script>
 
@@ -560,6 +429,55 @@ async function stopJob(job: FileJob) {
               >
                 <option v-for="p in providerOptions" :key="p.id" :value="p.id">{{ p.label }}</option>
               </select>
+            </div>
+            <div v-if="provider === 'ollama'" class="space-y-2">
+              <div>
+                <label class="block text-xs font-medium text-text-secondary mb-1.5">{{
+                  t("translate.modelLabel")
+                }}</label>
+                <div class="flex items-center gap-2">
+                  <select
+                    v-model="translateStore.selectedOllamaModel"
+                    data-testid="batch-ollama-model"
+                    class="flex-1 px-4 py-2.5 rounded-lg bg-bg-primary border border-border text-sm text-text-primary focus:outline-none focus:border-accent"
+                  >
+                    <option v-for="m in translateStore.ollamaModels" :key="m" :value="m">
+                      {{ m }}
+                    </option>
+                  </select>
+                  <button
+                    type="button"
+                    class="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-bg-tertiary text-text-primary hover:bg-bg-hover transition-colors shrink-0"
+                    data-testid="batch-ollama-refresh"
+                    :title="t('translate.autoDetect')"
+                    @click="translateStore.detectOllama"
+                  >
+                    <RefreshCw
+                      class="w-4 h-4"
+                      :class="{ 'animate-spin': translateStore.ollamaDetecting }"
+                    />
+                  </button>
+                </div>
+              </div>
+              <p
+                v-if="translateStore.ollamaDetecting"
+                class="text-xs text-text-secondary"
+              >
+                {{ t("translate.detectingModels") }}
+              </p>
+              <p
+                v-else-if="ollamaUnavailable"
+                class="text-xs text-warning"
+                data-testid="batch-ollama-down"
+              >
+                {{ t("autoTranslate.ollamaDown", { host: translateStore.ollamaHost }) }}
+              </p>
+              <p
+                v-else-if="translateStore.ollamaModels.length === 0"
+                class="text-xs text-warning"
+              >
+                {{ t("translate.noModels") }}
+              </p>
             </div>
             <div v-if="provider === 'deepl'">
               <label class="block text-xs font-medium text-text-secondary mb-1.5">{{ t("translate.apiKey") }}</label>
@@ -682,7 +600,11 @@ async function stopJob(job: FileJob) {
           </div>
 
           <p v-if="missingApiKey" class="mt-2 text-xs text-warning">
-            {{ t("autoTranslate.enterApiKey") }}
+            {{
+              provider === "ollama" && ollamaUnavailable
+                ? t("autoTranslate.ollamaDown", { host: translateStore.ollamaHost })
+                : t("autoTranslate.enterApiKey")
+            }}
           </p>
 
           <div class="mt-4">
@@ -771,6 +693,21 @@ async function stopJob(job: FileJob) {
             {{ t("autoTranslate.autoMerge") }}
           </label>
           <label
+            v-if="autoMerge"
+            class="flex items-start gap-2 text-xs text-text-secondary mt-2"
+          >
+            <input
+              v-model="deleteOriginal"
+              type="checkbox"
+              class="accent-accent mt-0.5"
+              data-testid="batch-delete-original"
+            />
+            <span>
+              {{ t("autoTranslate.deleteOriginal") }}
+              <small class="block text-[10px] text-text-muted mt-0.5">{{ t("autoTranslate.deleteOriginalHint") }}</small>
+            </span>
+          </label>
+          <label
             v-if="autoMerge && showSetDefaultSubtitle"
             class="flex items-center gap-2 text-xs text-text-secondary mt-2"
           >
@@ -785,9 +722,15 @@ async function stopJob(job: FileJob) {
       </div>
 
       <div v-else class="space-y-2">
+        <div class="h-1.5 rounded-full bg-bg-tertiary overflow-hidden">
+          <div
+            class="h-full bg-accent transition-all"
+            :style="{ width: `${overallProgress}%` }"
+          />
+        </div>
         <div
-          v-for="job in fileJobs"
-          :key="`${job.path}::${job.lang}`"
+          v-for="job in batchJobsStore.jobs"
+          :key="job.id"
           class="p-3 rounded-lg bg-bg-secondary border border-border"
         >
           <div class="flex items-center justify-between gap-2">
@@ -812,7 +755,7 @@ async function stopJob(job: FileJob) {
                 <button
                   class="p-1 rounded hover:bg-bg-hover text-text-secondary transition-colors"
                   :title="job.paused ? t('jobMonitor.resume') : t('jobMonitor.pause')"
-                  @click="togglePauseJob(job)"
+                  @click="batchJobsStore.togglePause(job.id)"
                 >
                   <Play v-if="job.paused" class="w-3 h-3" />
                   <Pause v-else class="w-3 h-3" />
@@ -820,7 +763,7 @@ async function stopJob(job: FileJob) {
                 <button
                   class="p-1 rounded hover:bg-bg-hover text-text-secondary transition-colors"
                   :title="t('jobMonitor.stop')"
-                  @click="stopJob(job)"
+                  @click="batchJobsStore.cancel(job.id)"
                 >
                   <Square class="w-3 h-3" />
                 </button>
@@ -835,6 +778,49 @@ async function stopJob(job: FileJob) {
             />
           </div>
           <p v-if="job.message" class="text-xs text-text-muted mt-1.5">{{ job.message }}</p>
+          <div
+            v-if="syncWarning(job)"
+            data-testid="download-sync-warning"
+            class="mt-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning space-y-1"
+          >
+            <div class="flex items-start gap-2">
+              <AlertTriangle class="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <div class="min-w-0 flex-1 space-y-1">
+                <p class="font-medium">{{ syncWarning(job)?.verdictLabel }}</p>
+                <p v-if="syncWarning(job)?.releaseMismatch">
+                  {{
+                    t("autoTranslate.releaseMismatch", {
+                      detail: syncWarning(job)?.releaseMismatch,
+                    })
+                  }}
+                </p>
+                <ul v-if="syncWarning(job)?.issues.length" class="list-disc ps-4 space-y-0.5">
+                  <li
+                    v-for="(issue, index) in syncWarning(job)?.issues"
+                    :key="index"
+                    dir="auto"
+                  >
+                    {{ issue }}
+                  </li>
+                </ul>
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="open-sync-tools"
+              class="inline-flex items-center gap-1.5 rounded-md bg-warning/20 px-2.5 py-1 text-xs font-medium text-warning hover:bg-warning/30 transition-colors"
+              @click="openSyncTools(job)"
+            >
+              {{ t("autoTranslate.openSyncTools") }}
+            </button>
+          </div>
+          <p
+            v-for="(notice, index) in downloadNotices(job)"
+            :key="index"
+            class="text-xs text-warning mt-1"
+          >
+            {{ notice }}
+          </p>
           <button
             v-if="job.needsTranscription"
             class="mt-2 inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90"
@@ -860,7 +846,8 @@ async function stopJob(job: FileJob) {
           providerOptions.length === 0 ||
           files.length === 0 ||
           targetLangs.length === 0 ||
-          missingApiKey
+          missingApiKey ||
+          ollamaUnavailable
         "
         class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent text-white text-xs font-medium hover:bg-accent-hover active:bg-accent-active transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         @click="startPipeline"

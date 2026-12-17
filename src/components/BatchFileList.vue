@@ -1,10 +1,103 @@
 <script setup lang="ts">
+import EditorPlayer from "./EditorPlayer.vue";
 import { ref, computed } from "vue";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { apiInvoke, isTauri } from "../api/client";
 import { useI18n } from "vue-i18n";
-import { FileVideo, ChevronDown, ChevronRight, Pencil, Languages, Combine } from "lucide-vue-next";
+import { FileVideo, ChevronDown, ChevronRight, Pencil, Languages, Combine, Clapperboard, Eye } from "lucide-vue-next";
 import type { ExternalSub, VideoFileInfo } from "../stores/batchStore";
 
 const { t } = useI18n();
+const previewPath = ref<string | null>(null);
+const previewSrc = ref("");
+const previewCues = ref<Array<{ startMs: number; endMs: number; text: string }>>([]);
+const previewError = ref("");
+const previewSubtitlePath = ref<string | null>(null);
+const previewTracks = ref<Array<{ id: string; label: string }>>([]);
+const previewExternalPath = ref<string | null>(null);
+const previewExternalCues = ref<Array<{ startMs: number; endMs: number; text: string }>>([]);
+
+async function openPreview(path: string): Promise<void> {
+  previewPath.value = path;
+  previewError.value = "";
+  previewCues.value = [];
+  previewSubtitlePath.value = null;
+  previewTracks.value = [];
+  previewExternalPath.value = null;
+  previewExternalCues.value = [];
+  previewSrc.value = isTauri() ? convertFileSrc(path) : path;
+  try {
+    const sidecar = await apiInvoke<string | null>("editor_find_sidecar", { video: path });
+    previewExternalPath.value = sidecar;
+    if (sidecar) {
+      const loaded = await apiInvoke<{ cues: Array<{ start_ms?: number; end_ms?: number; startMs?: number; endMs?: number; text: string }> }>("editor_load_subtitle", { path: sidecar });
+      previewExternalCues.value = (loaded.cues ?? []).map((cue) => ({
+        startMs: cue.startMs ?? cue.start_ms ?? 0,
+        endMs: cue.endMs ?? cue.end_ms ?? 0,
+        text: cue.text ?? "",
+      }));
+      previewTracks.value.push({ id: "external", label: `${sidecar.split(/[\\/]/).pop()}` });
+    }
+    try {
+      const media = await apiInvoke<{ streams: Array<{ kind: string; index: number; language?: string | null; title?: string | null; codec?: string }> }>("editor_probe", { path });
+      for (const stream of media.streams.filter((item) => item.kind === "subtitle")) {
+        previewTracks.value.push({
+          id: `stream:${stream.index}`,
+          label: `${stream.language || "und"} · ${stream.codec || "subtitle"} #${stream.index}${stream.title ? ` · ${stream.title}` : ""}`,
+        });
+      }
+    } catch {
+      // Embedded-probe failure leaves external subtitles available.
+    }
+  } catch (e) {
+    previewError.value = e instanceof Error ? e.message : String(e);
+  }
+}
+
+async function selectPreviewTrack(id: string): Promise<void> {
+  previewError.value = "";
+  if (id === "off") {
+    previewCues.value = [];
+    return;
+  }
+  if (id === "external") {
+    previewCues.value = previewExternalCues.value;
+    previewSubtitlePath.value = previewExternalPath.value;
+    return;
+  }
+  if (!id.startsWith("stream:") || !previewPath.value) return;
+  const streamIndex = Number(id.slice("stream:".length));
+  try {
+    const track = previewTracks.value.find((item) => item.id === id);
+    const path = await apiInvoke<string>("editor_extract_subtitle", {
+      video: previewPath.value,
+      streamIndex,
+      language: track?.label.split(" · ")[0] ?? null,
+    });
+    const loaded = await apiInvoke<{ cues: Array<{ start_ms?: number; end_ms?: number; startMs?: number; endMs?: number; text: string }> }>("editor_load_subtitle", { path });
+    previewCues.value = (loaded.cues ?? []).map((cue) => ({
+      startMs: cue.startMs ?? cue.start_ms ?? 0,
+      endMs: cue.endMs ?? cue.end_ms ?? 0,
+      text: cue.text ?? "",
+    }));
+    previewSubtitlePath.value = path;
+  } catch (e) {
+    previewError.value = e instanceof Error ? e.message : String(e);
+  }
+}
+
+function closePreview(): void {
+  previewPath.value = null;
+  previewSrc.value = "";
+  previewCues.value = [];
+  previewError.value = "";
+}
+
+function previewSubtitleLabel(): string {
+  const path = previewSubtitlePath.value ?? "";
+  const name = path.split(/[\\/]/).pop() ?? "";
+  return name || path;
+}
 
 const props = defineProps<{
   files: VideoFileInfo[];
@@ -17,6 +110,7 @@ const emit = defineEmits<{
   (e: "rename", path: string): void;
   (e: "autoTranslate", path: string): void;
   (e: "mergeSubs", path: string): void;
+  (e: "openEditor", path: string): void;
 }>();
 
 const expanded = ref<Set<string>>(new Set());
@@ -108,13 +202,34 @@ function badgeClass(status: ExternalSub["status"]): string {
               </div>
             </td>
             <td class="px-4 py-3">
-              <button
-                class="text-text-muted hover:text-text-primary"
-                @click="toggleExpand(file.path)"
-              >
-                <ChevronDown v-if="expanded.has(file.path)" class="w-4 h-4" />
-                <ChevronRight v-else class="w-4 h-4" />
-              </button>
+              <div class="flex items-center gap-1">
+                <button
+                  class="rounded p-1 text-text-muted transition-colors hover:bg-bg-hover hover:text-accent"
+                  :title="t('batch.previewInEditor')"
+                  :aria-label="t('batch.previewInEditor')"
+                  data-testid="batch-preview-editor"
+                  @click="openPreview(file.path)"
+                >
+                  <Eye class="w-4 h-4" />
+                </button>
+                <button
+                  class="rounded p-1 text-text-muted transition-colors hover:bg-bg-hover hover:text-accent"
+                  :title="t('batch.openInEditor')"
+                  :aria-label="t('batch.openInEditor')"
+                  data-testid="batch-open-editor"
+                  @click="emit('openEditor', file.path)"
+                >
+                  <Clapperboard class="w-4 h-4" />
+                </button>
+                <button
+                  class="text-text-muted hover:text-text-primary"
+                  :title="t('batchFileList.details')"
+                  @click="toggleExpand(file.path)"
+                >
+                  <ChevronDown v-if="expanded.has(file.path)" class="w-4 h-4" />
+                  <ChevronRight v-else class="w-4 h-4" />
+                </button>
+              </div>
             </td>
           </tr>
           <tr v-if="hasError(file)" class="bg-error/5">
@@ -178,5 +293,18 @@ function badgeClass(status: ExternalSub["status"]): string {
         </tr>
       </tbody>
     </table>
+  </div>
+
+  <div v-if="previewPath" class="fixed inset-0 z-[130] flex items-center justify-center bg-black/80 p-4" @click.self="closePreview">
+    <div class="flex max-h-[94vh] w-[min(1000px,96vw)] flex-col overflow-hidden rounded-xl border border-border bg-bg-primary shadow-2xl">
+      <div class="flex items-center justify-between border-b border-border px-4 py-3">
+        <p class="truncate text-xs font-medium text-text-primary" dir="auto">{{ previewPath.split(/[\\/]/).pop() }}</p>
+        <button class="rounded-md p-1 text-text-muted hover:bg-bg-hover hover:text-text-primary" :title="t('common.close')" @click="closePreview">✕</button>
+      </div>
+      <div class="bg-bg-primary p-3">
+        <EditorPlayer :src="previewSrc" :cues="previewCues" :subtitle-name="previewSubtitleLabel()" :tracks="previewTracks" @select-track="selectPreviewTrack" />
+        <p v-if="previewError" class="mt-1 text-[11px] text-error">{{ previewError }}</p>
+      </div>
+    </div>
   </div>
 </template>

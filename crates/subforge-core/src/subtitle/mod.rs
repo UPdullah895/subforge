@@ -3,6 +3,7 @@
 mod ass;
 pub mod clean;
 pub mod encoding;
+pub mod release;
 pub mod sync;
 pub(crate) mod markup;
 mod srt;

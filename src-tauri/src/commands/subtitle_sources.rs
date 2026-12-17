@@ -18,7 +18,7 @@ const SUBSOURCE_API_KEY: &str = match option_env!("SUBFORGE_SUBSOURCE_API_KEY") 
 const USER_AGENT: &str = concat!("SubForge v", env!("CARGO_PKG_VERSION"));
 
 /// The user's Subsource key when set, otherwise the build-time fallback.
-fn resolve_subsource_key() -> String {
+pub(crate) fn resolve_subsource_key() -> String {
     AppConfig::load()
         .subsource_api_key
         .filter(|k| !k.trim().is_empty())
@@ -47,8 +47,19 @@ pub enum OnlineSubtitleSearchResponse {
         /// it is used. Omitted when the check could not run.
         #[serde(skip_serializing_if = "Option::is_none")]
         sync_verdict: Option<String>,
+        #[serde(default)]
+        sync_issues: Vec<subforge_core::subtitle::sync::SyncIssue>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        encoding: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        release_mismatch: Option<String>,
+        #[serde(default)]
+        warnings: Vec<String>,
     },
-    NotFound,
+    NotFound {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -81,25 +92,48 @@ pub async fn search_online_subtitle(
 
     match result {
         SubtitleSearchResult::Found {
-            text,
+            bytes,
+            file_name,
             source,
             matched_via,
         } => {
-            let subtitle_path = write_subtitle_next_to_video(&video_path, &request.language, &text)
+            let written = write_subtitle_next_to_video(&video_path, &request.language, &bytes)
                 .map_err(|e| e.to_string())?;
-            let sync_verdict = sync_verdict_for(&video_path, Path::new(&subtitle_path));
+            let check = sync_check_for(&video_path, Path::new(&written.subtitle_path));
+            let sync_verdict = check
+                .as_ref()
+                .map(|check| format!("{:?}", check.verdict).to_lowercase());
+            let sync_issues = check.map(|check| check.issues).unwrap_or_default();
+            let release_mismatch = file_name.as_deref().and_then(|subtitle_name| {
+                let video_name = video_path.file_name()?.to_str()?;
+                subforge_core::subtitle::release::release_mismatch(video_name, subtitle_name)
+            });
             Ok(OnlineSubtitleSearchResponse::Found {
-                subtitle_path,
+                subtitle_path: written.subtitle_path,
                 source,
                 matched_via,
                 sync_verdict,
+                sync_issues,
+                encoding: written.encoding,
+                release_mismatch,
+                warnings: written.warnings,
             })
         }
-        SubtitleSearchResult::NotFound => Ok(OnlineSubtitleSearchResponse::NotFound),
+        SubtitleSearchResult::NotFound { reason } => {
+            Ok(OnlineSubtitleSearchResponse::NotFound { reason })
+        }
     }
 }
 
-/// Writes downloaded subtitle text next to the video using the same
+const PARSE_WARNING: &str = "could not parse the subtitle; saved unchanged";
+
+struct WrittenSubtitle {
+    subtitle_path: String,
+    encoding: Option<String>,
+    warnings: Vec<String>,
+}
+
+/// Writes downloaded subtitle bytes next to the video using the same
 /// `{video_stem}.{lang}.{ext}` convention `extract_all_subtitles` already
 /// writes and `detect_external_subs` (`commands/batch.rs`) already reads
 /// back, so a subtitle found online is indistinguishable from one extracted
@@ -107,8 +141,8 @@ pub async fn search_online_subtitle(
 fn write_subtitle_next_to_video(
     video_path: &Path,
     lang: &str,
-    text: &str,
-) -> std::io::Result<String> {
+    bytes: &[u8],
+) -> std::io::Result<WrittenSubtitle> {
     let stem = video_path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -122,17 +156,50 @@ fn write_subtitle_next_to_video(
     } else {
         default
     };
-    std::fs::write(&out_path, text)?;
-    Ok(out_path.to_string_lossy().to_string())
+
+    let (_, detected) = subforge_core::subtitle::encoding::decode(bytes);
+    let mut warnings = Vec::new();
+    let output = match subforge_core::subtitle::SubtitleDoc::parse(
+        bytes,
+        Some(subforge_core::subtitle::Format::Srt),
+    ) {
+        Ok(doc) => normalize_lf(&doc.to_bytes()),
+        Err(_) => {
+            warnings.push(PARSE_WARNING.to_string());
+            bytes.to_vec()
+        }
+    };
+    std::fs::write(&out_path, output)?;
+    Ok(WrittenSubtitle {
+        subtitle_path: out_path.to_string_lossy().to_string(),
+        encoding: Some(detected.name.to_string()),
+        warnings,
+    })
+}
+
+fn normalize_lf(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'\r' && bytes.get(index + 1) == Some(&b'\n') {
+            out.push(b'\n');
+            index += 2;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    out
 }
 
 /// Run the instant timing check on a downloaded subtitle. Any failure is
 /// reported as "unknown" rather than failing the whole search.
-fn sync_verdict_for(video: &Path, subtitle: &Path) -> Option<String> {
+fn sync_check_for(
+    video: &Path,
+    subtitle: &Path,
+) -> Option<subforge_core::subtitle::sync::SyncCheck> {
     let paths = crate::tools::tool_paths();
-    subforge_core::subtitle::sync::quick_check(&paths, video, subtitle)
-        .ok()
-        .map(|check| format!("{:?}", check.verdict).to_lowercase())
+    subforge_core::subtitle::sync::quick_check(&paths, video, subtitle).ok()
 }
 
 /// Validates a form submission and keeps the stored password when the box was
@@ -255,6 +322,7 @@ pub async fn check_subsource_status() -> Result<SubsourceStatus, String> {
             subforge_subtitle_sources::subsource::DEFAULT_BASE_URL
         ))
         .header("X-API-Key", &key)
+        .header("User-Agent", USER_AGENT)
         .query(&[("searchType", "text"), ("q", "ping")])
         .send()
         .await;
@@ -309,5 +377,56 @@ mod tests {
     fn first_time_save_requires_a_password() {
         let err = prepare_credentials(creds("k", "u", ""), None).unwrap_err();
         assert!(err.contains("password"), "{err}");
+    }
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "subforge-subtitle-{label}-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn cp1256_download_is_written_as_utf8_with_lf_endings() {
+        let dir = temp_dir("cp1256");
+        let bytes = b"1\r\n00:00:01,000 --> 00:00:02,000\r\n\xe3\xd1\xcd\xc8\xc7\xf0 \xc8\xdf\xe3 \xdd\xed \xe5\xd0\xc7 \xc7\xe1\xdd\xed\xcf\xed\xe6 \xc7\xe1\xca\xda\xe1\xed\xe3\xed\r\n\r\n2\r\n00:00:03,000 --> 00:00:05,000\r\n\xe5\xd0\xe5 \xca\xd1\xcc\xe3\xc9 \xda\xd1\xc8\xed\xc9 \xc8\xca\xd1\xe3\xed\xd2 \xe6\xed\xe4\xcf\xe6\xd2\r\n";
+        let written =
+            write_subtitle_next_to_video(&dir.join("video.mkv"), "ar", bytes).unwrap();
+        let saved = std::fs::read(&written.subtitle_path).unwrap();
+        assert!(std::str::from_utf8(&saved).is_ok());
+        assert!(!saved.contains(&b'\r'));
+        let text = String::from_utf8(saved).unwrap();
+        assert!(text.contains("مرحباً بكم في هذا الفيديو التعليمي"), "{text}");
+        assert_eq!(written.encoding.as_deref(), Some("windows-1256"));
+        assert!(written.warnings.is_empty(), "{:?}", written.warnings);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unparsable_download_is_saved_unchanged_with_a_warning() {
+        let dir = temp_dir("broken");
+        let bytes = b"1\r\nthis is not a subtitle timing line\r\n";
+        let written =
+            write_subtitle_next_to_video(&dir.join("video.mkv"), "ar", bytes).unwrap();
+        let saved = std::fs::read(&written.subtitle_path).unwrap();
+        assert_eq!(saved, bytes);
+        assert_eq!(written.warnings, vec![PARSE_WARNING.to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn utf8_bom_is_kept_and_crlf_is_normalised() {
+        let dir = temp_dir("bom");
+        let bytes = b"\xef\xbb\xbf1\r\n00:00:01,000 --> 00:00:02,000\r\nHello\r\n";
+        let written =
+            write_subtitle_next_to_video(&dir.join("video.mkv"), "en", bytes).unwrap();
+        let saved = std::fs::read(&written.subtitle_path).unwrap();
+        assert!(saved.starts_with(b"\xef\xbb\xbf"));
+        assert!(!saved.contains(&b'\r'));
+        assert!(std::str::from_utf8(&saved[3..]).unwrap().contains("Hello"));
+        assert!(written.warnings.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

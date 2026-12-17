@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 
 use super::{SubtitleDoc, SubtitleError};
@@ -24,6 +24,12 @@ use super::{SubtitleDoc, SubtitleError};
 pub struct CleanOptions {
     #[serde(default)]
     pub keep: Vec<usize>,
+    /// Extra case-insensitive regexes; matches are reported as rule `"custom"`.
+    #[serde(default)]
+    pub patterns: Vec<String>,
+    /// Rule names to skip: `link`, `email`, `handle`, `credit`, `custom`.
+    #[serde(default)]
+    pub disabled_rules: Vec<String>,
 }
 
 /// One cue the cleaner matched.
@@ -35,7 +41,7 @@ pub struct RemovedCue {
     pub end_ms: i64,
     /// Visible text, with ASS override tags and line breaks removed.
     pub text: String,
-    /// Why it matched: `link`, `email`, `handle` or `credit`.
+    /// Why it matched: `link`, `email`, `handle`, `credit` or `custom`.
     pub rule: String,
 }
 
@@ -104,6 +110,10 @@ const CREDIT_PHRASES: &[&str] = &[
     "follow us on",
     "find us on",
     "subscribe to our",
+    "advertise your product",
+    "advertise your",
+    "visit our website",
+    "watch online at",
     // Arabic: explicit labels (colon or a word that is not ordinary dialogue)
     "ترجمة:",
     "ترجمه:",
@@ -137,48 +147,72 @@ const MAX_CREDIT_CHARS: usize = 120;
 /// A cue whose visible text is exactly one of these is a credit card.
 const CREDIT_WORDS: &[&str] = &["ترجمة", "ترجمه", "الترجمة", "اعداد", "إعداد", "توقيت"];
 
-fn rule_for(text: &str) -> Option<&'static str> {
+fn is_disabled(opts: &CleanOptions, rule: &str) -> bool {
+    opts.disabled_rules.iter().any(|name| name == rule)
+}
+
+fn compile_custom(patterns: &[String]) -> Vec<Regex> {
+    patterns
+        .iter()
+        .filter(|pattern| !pattern.trim().is_empty())
+        .filter_map(|pattern| RegexBuilder::new(pattern).case_insensitive(true).build().ok())
+        .collect()
+}
+
+fn rule_for(text: &str, opts: &CleanOptions, custom: &[Regex]) -> Option<&'static str> {
     let visible = crate::lines::plain_text(text);
     let trimmed = visible.trim();
     if trimmed.is_empty() {
         return None;
     }
     // Emails first: the domain part would otherwise look like a plain link.
-    if email_re().is_match(trimmed) {
-        return Some("email");
-    }
-    if link_re().is_match(trimmed) {
+    let is_email = email_re().is_match(trimmed);
+    if is_email {
+        if !is_disabled(opts, "email") {
+            return Some("email");
+        }
+    } else if !is_disabled(opts, "link") && link_re().is_match(trimmed) {
         return Some("link");
     }
-    if handle_re().is_match(trimmed) {
+    if !is_disabled(opts, "handle") && handle_re().is_match(trimmed) {
         return Some("handle");
     }
 
-    let chars = trimmed.chars().count();
-    if chars > MAX_CREDIT_CHARS {
-        return None;
+    if !is_disabled(opts, "credit") {
+        let chars = trimmed.chars().count();
+        if chars <= MAX_CREDIT_CHARS {
+            let lower = trimmed.to_lowercase();
+            let bare = lower.trim_matches(['.', '!', '،', ',']).trim();
+            if CREDIT_WORDS.contains(&bare) {
+                return Some("credit");
+            }
+            if CREDIT_PHRASES.iter().any(|phrase| lower.contains(phrase)) {
+                return Some("credit");
+            }
+        }
     }
-    let lower = trimmed.to_lowercase();
-    let bare = lower.trim_matches(['.', '!', '،', ',']).trim();
-    if CREDIT_WORDS.contains(&bare) {
-        return Some("credit");
+
+    if !is_disabled(opts, "custom") {
+        for pattern in custom {
+            if pattern.is_match(trimmed) {
+                return Some("custom");
+            }
+        }
     }
-    CREDIT_PHRASES
-        .iter()
-        .any(|phrase| lower.contains(phrase))
-        .then_some("credit")
+    None
 }
 
 /// Cues the cleaner would remove, without changing `doc`.
 pub fn preview(doc: &SubtitleDoc, opts: &CleanOptions) -> CleanReport {
     let keep = |i: usize| opts.keep.contains(&i);
+    let custom = compile_custom(&opts.patterns);
     let removed: Vec<RemovedCue> = doc
         .cues
         .iter()
         .enumerate()
         .filter(|(i, cue)| !cue.comment && !keep(*i))
         .filter_map(|(index, cue)| {
-            let rule = rule_for(&cue.text)?;
+            let rule = rule_for(&cue.text, opts, &custom)?;
             Some(RemovedCue {
                 index,
                 start_ms: cue.start_ms,
@@ -381,7 +415,7 @@ mod tests {
     #[test]
     fn keep_prevents_removal_of_a_specific_cue() {
         let d = doc(&["Translated by X", "Hello"]);
-        let opts = CleanOptions { keep: vec![0] };
+        let opts = CleanOptions { keep: vec![0], ..CleanOptions::default() };
         assert!(preview(&d, &opts).removed.is_empty());
     }
 

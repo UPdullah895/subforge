@@ -15,17 +15,27 @@ interface Chapter {
   title: string;
 }
 
-const props = defineProps<{
-  peaks: number[];
-  sampleMs: number;
-  durationMs: number;
-  cues: Cue[];
-  chapters?: Chapter[];
-  currentMs: number;
-  selectedId: string | null;
-  zoom: number;
-  videoTitle?: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    peaks: number[];
+    sampleMs: number;
+    durationMs: number;
+    cues: Cue[];
+    chapters?: Chapter[];
+    currentMs: number;
+    selectedId: string | null;
+    zoom: number;
+    videoTitle?: string;
+    seekLeadMs?: number;
+    theme?: string;
+  }>(),
+  {
+    chapters: () => [],
+    videoTitle: "",
+    seekLeadMs: 500,
+    theme: "dark",
+  }
+);
 
 const emit = defineEmits<{
   (e: "seek", ms: number): void;
@@ -38,6 +48,7 @@ const host = ref<HTMLElement | null>(null);
 const ruler = ref<HTMLElement | null>(null);
 const tracks = ref<HTMLElement | null>(null);
 const audioCanvas = ref<HTMLCanvasElement | null>(null);
+let themeObserver: MutationObserver | null = null;
 const hostWidth = ref(700);
 const viewStart = ref(0);
 const headerWidth = 104;
@@ -80,14 +91,17 @@ const ticks = computed(() => {
   return result;
 });
 
+const MIN_CLIP_MS = 50;
+
 let observer: ResizeObserver | null = null;
 const drag = ref<{
   id: string;
   mode: "move" | "start" | "end";
-  originMs: number;
+  originClientX: number;
   startMs: number;
   endMs: number;
 } | null>(null);
+const preview = ref<{ startMs: number; endMs: number } | null>(null);
 let scrubbing = false;
 
 function xFor(ms: number): number {
@@ -115,9 +129,9 @@ function plainText(text: string): string {
 }
 
 function cueStyle(cue: Cue): Record<string, string> {
-  const preview = drag.value?.id === cue.id ? drag.value : null;
-  const startMs = preview?.startMs ?? cue.startMs;
-  const cueEnd = preview?.endMs ?? cue.endMs;
+  const previewCue = drag.value?.id === cue.id ? preview.value : null;
+  const startMs = previewCue?.startMs ?? cue.startMs;
+  const cueEnd = previewCue?.endMs ?? cue.endMs;
   const left = xFor(startMs);
   const width = Math.max(3, xFor(cueEnd) - left);
   return {
@@ -192,50 +206,63 @@ function onCueDown(event: PointerEvent, cue: Cue, mode: "move" | "start" | "end"
   drag.value = {
     id: cue.id,
     mode,
-    originMs: contentMs(event, parent),
+    originClientX: event.clientX,
     startMs: cue.startMs,
     endMs: cue.endMs,
   };
+  preview.value = null;
   window.addEventListener("pointermove", onDragMove);
   window.addEventListener("pointerup", onDragUp, { once: true });
 }
 
 function onDragMove(event: PointerEvent): void {
-  if (!drag.value || !tracks.value) return;
-  const content = tracks.value.querySelector(".sub-track .track-content") as HTMLElement | null;
-  if (!content) return;
-  const ms = contentMs(event, content);
-  const delta = ms - drag.value.originMs;
+  if (!drag.value) return;
+  const deltaMs =
+    ((event.clientX - drag.value.originClientX) / Math.max(0.1, props.zoom)) * 1000;
+  const maxEnd = props.durationMs > 0 ? props.durationMs : Number.POSITIVE_INFINITY;
+  let startMs = drag.value.startMs;
+  let endMs = drag.value.endMs;
   if (drag.value.mode === "move") {
-    const start = Math.max(0, drag.value.startMs + delta);
     const length = drag.value.endMs - drag.value.startMs;
-    drag.value.startMs = start;
-    drag.value.endMs = start + length;
+    startMs = Math.max(
+      0,
+      Math.min(drag.value.startMs + deltaMs, Math.max(0, maxEnd - length))
+    );
+    endMs = startMs + length;
   } else if (drag.value.mode === "start") {
-    drag.value.startMs = Math.max(0, Math.min(drag.value.endMs, drag.value.startMs + delta));
+    startMs = Math.max(
+      0,
+      Math.min(drag.value.startMs + deltaMs, drag.value.endMs - MIN_CLIP_MS)
+    );
+    endMs = drag.value.endMs;
   } else {
-    drag.value.endMs = Math.max(drag.value.startMs, drag.value.endMs + delta);
+    const minEnd = drag.value.startMs + MIN_CLIP_MS;
+    endMs = Math.max(minEnd, Math.min(drag.value.endMs + deltaMs, maxEnd));
+    startMs = drag.value.startMs;
   }
+  preview.value = { startMs, endMs };
 }
 
 function onDragUp(): void {
   window.removeEventListener("pointermove", onDragMove);
   if (drag.value) {
     const current = drag.value;
+    const final = preview.value ?? { startMs: current.startMs, endMs: current.endMs };
     const next = {
       id: current.id,
-      startMs: current.startMs,
-      endMs: current.endMs,
+      startMs: final.startMs,
+      endMs: final.endMs,
     };
     // The preview is only local; commit exactly once, never seek.
     emit("update-cue", next);
   }
   drag.value = null;
+  preview.value = null;
 }
 
 function onCueDoubleClick(event: MouseEvent, cue: Cue): void {
   event.stopPropagation();
-  emit("seek", Math.max(0, cue.startMs - 2000));
+  emit("seek", Math.max(0, cue.startMs - props.seekLeadMs));
 }
 
 function drawAudio(): void {
@@ -298,10 +325,18 @@ onMounted(() => {
   }
   viewStart.value = clampView(props.currentMs - visibleMs.value / 2);
   drawAudio();
+  if (typeof MutationObserver !== "undefined") {
+    themeObserver = new MutationObserver(drawAudio);
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "style"],
+    });
+  }
 });
 
 onBeforeUnmount(() => {
   observer?.disconnect();
+  themeObserver?.disconnect();
   window.removeEventListener("pointermove", onDragMove);
 });
 
@@ -309,7 +344,7 @@ watch(
   () => [props.chapters, props.currentMs, props.durationMs],
   () => {
     viewStart.value = clampView(viewStart.value);
-    revealPlayhead();
+    if (drag.value === null) revealPlayhead();
   }
 );
 watch(
@@ -322,6 +357,7 @@ watch(
 );
 watch(() => [props.peaks, props.sampleMs], drawAudio, { deep: true });
 watch(viewStart, drawAudio);
+watch(() => props.theme, drawAudio);
 </script>
 
 <template>
