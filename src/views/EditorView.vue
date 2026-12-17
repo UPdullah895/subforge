@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type CSSProperties } from "vue";
 import { useI18n } from "vue-i18n";
+import { lastDirectory, rememberPath } from "../utils/lastDir";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
@@ -377,6 +378,7 @@ async function openVideo(): Promise<void> {
   const path = await open({
     multiple: false,
     directory: false,
+    defaultPath: lastDirectory(),
     title: t("editor.openVideo"),
     filters: [
       {
@@ -386,6 +388,7 @@ async function openVideo(): Promise<void> {
     ],
   });
   if (typeof path !== "string") return;
+  rememberPath(path);
   await loadVideo(path);
 }
 
@@ -415,12 +418,14 @@ async function openSubtitle(): Promise<void> {
   const path = await open({
     multiple: false,
     directory: false,
+    defaultPath: lastDirectory(),
     title: t("editor.openSubtitle"),
     filters: [
       { name: t("editor.subtitleFiles"), extensions: ["srt", "ass", "ssa", "vtt"] },
     ],
   });
   if (typeof path !== "string") return;
+  rememberPath(path);
   await editor.openSubtitle(path);
   subtitleLanguage.value = languageFromPath(path) ?? inferLanguageFromCues();
   selectedRows.value = new Set();

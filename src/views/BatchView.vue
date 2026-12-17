@@ -77,8 +77,10 @@ async function pickDirectory() {
   const selected = await open({
     multiple: false,
     directory: true,
+    defaultPath: lastDirectory(),
   });
   if (selected && typeof selected === "string") {
+    rememberPath(selected);
     await batchStore.scanDirectory(selected);
   }
 }
@@ -98,9 +100,11 @@ async function confirmExtractLanguages(languages: string[], destination: "beside
   const outputDir = await open({
     multiple: false,
     directory: true,
+    defaultPath: lastDirectory(),
     title: "Select output directory for extracted subtitles",
   });
   if (outputDir && typeof outputDir === "string") {
+    rememberPath(outputDir);
     await batchStore.batchExtract(outputDir, languages);
   }
 }
