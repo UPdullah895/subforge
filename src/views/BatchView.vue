@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { open } from "../utils/dialog";
+import { lastDirectory, rememberPath } from "../utils/lastDir";
 import { useBatchStore } from "../stores/batchStore";
 import DropOverlay from "../components/DropOverlay.vue";
 import { useFileDrop } from "../composables/useFileDrop";

@@ -95,7 +95,7 @@ onMounted(() => {
       <p class="mt-3 text-xs text-text-muted">{{ t("update.settingsDesc") }}</p>
       <div class="mt-4 flex justify-end gap-2">
         <button class="rounded-md border border-border px-3 py-1.5 text-xs text-text-secondary hover:bg-bg-hover" @click="downloadOpen = false">{{ t("common.cancel") }}</button>
-        <button class="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white" @click="downloadOpen = false; update.install()">
+        <button data-testid="update-confirm-download" class="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white" @click="downloadOpen = false; update.install()">
           <Download :size="13" /> {{ t("update.open") }}
         </button>
       </div>
