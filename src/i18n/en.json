@@ -1082,7 +1082,8 @@
     "muxPresetName": "Preset name",
     "muxSavePreset": "Save preset",
     "muxApplyPreset": "Apply preset…",
-    "muxDeletePreset": "Delete preset"
+    "muxDeletePreset": "Delete preset",
+    "muxKeepAttachments": "Keep attachments (fonts, images)"
   },
   "video": {
     "playPause": "Play / Pause",

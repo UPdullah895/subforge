@@ -1123,6 +1123,7 @@ async function startMux(payload: MuxStartPayload): Promise<void> {
         language: subtitleLanguage.value ?? null,
         durationMs: editor.durationMs,
         videoStream: payload.videoStream,
+        keepAttachments: payload.keepAttachments,
         tracks: payload.tracks,
         compress: payload.compress,
         chapters: editor.chapters.map((chapter) => ({

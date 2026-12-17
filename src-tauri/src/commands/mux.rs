@@ -75,6 +75,8 @@ pub struct MuxRequest {
     pub video_stream: Option<usize>,
     #[serde(default)]
     pub tracks: Vec<MuxTrackSpec>,
+    #[serde(default = "default_true")]
+    pub keep_attachments: bool,
     #[serde(default)]
     pub compress: Option<MuxCompress>,
     #[serde(default)]
@@ -91,6 +93,10 @@ pub struct MuxProgress {
 
 fn clamp_threads(value: u32) -> Option<String> {
     (1..=256).contains(&value).then(|| value.to_string())
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn clean_language(value: &str) -> String {
@@ -227,6 +233,9 @@ fn build_ffmpeg_args(req: &MuxRequest) -> Vec<String> {
     }
     args.extend(track_metadata);
     args.extend(dispositions);
+    if req.keep_attachments {
+        args.extend(["-map".into(), "0:t?".into(), "-c:t".into(), "copy".into()]);
+    }
 
     let compress = req.compress.clone().unwrap_or_default();
     if compress.enabled {
@@ -647,6 +656,7 @@ mod tests {
             language: Some("ar".into()),
             duration_ms: 10_000,
             video_stream: Some(0),
+            keep_attachments: true,
             tracks: vec![
                 track("audio-1", "embedded", "audio", Some(1)),
                 track("current-subtitle", "current", "subtitle", None),

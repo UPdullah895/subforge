@@ -106,6 +106,7 @@ const crf = ref(22);
 const preset = ref("medium");
 const useGpu = ref(false);
 const cpuPercent = ref(100);
+const keepAttachments = ref(true);
 const capabilities = ref<{ cpuCores: number; gpuName: string | null; encoders: string[] } | null>(null);
 
 interface SavedPreset {
@@ -302,6 +303,7 @@ function start(): void {
   emit("start", {
     outputPath: outputPath.value.trim(),
     videoStream: props.videoStream,
+    keepAttachments: keepAttachments.value,
     tracks: tracks.value.map((track) => ({ ...track })),
     compress: {
       enabled: compressEnabled.value,
@@ -360,6 +362,10 @@ function close(): void {
               <FolderOpen class="h-3.5 w-3.5" /> {{ t("common.browse") }}
             </button>
           </div>
+          <label class="flex items-center gap-2 text-[11px] text-text-secondary">
+            <input v-model="keepAttachments" type="checkbox" :disabled="running" data-testid="mux-keep-attachments" />
+            {{ t("editor.muxKeepAttachments") }}
+          </label>
         </div>
 
         <section class="rounded-lg border border-border bg-bg-secondary p-3">

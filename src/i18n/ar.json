@@ -1082,7 +1082,8 @@
     "muxPresetName": "اسم القالب",
     "muxSavePreset": "حفظ القالب",
     "muxApplyPreset": "تطبيق قالب…",
-    "muxDeletePreset": "حذف القالب"
+    "muxDeletePreset": "حذف القالب",
+    "muxKeepAttachments": "الاحتفاظ بالمرفقات (خطوط وصور)"
   },
   "video": {
     "playPause": "تشغيل / إيقاف",
