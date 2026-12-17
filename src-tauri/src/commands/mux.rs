@@ -529,6 +529,70 @@ pub async fn mux_capabilities() -> Result<MuxCapabilities, String> {
 }
 
 #[tauri::command]
+pub fn apply_mux_metadata(video_path: String, tracks: Vec<MuxTrackSpec>) -> Result<String, String> {
+    let paths = tool_paths();
+    let tool = resolve(ToolId::Mkvpropedit, &paths).map_err(|e| e.to_string())?;
+    let mut audio_indices: Vec<usize> = tracks
+        .iter()
+        .filter(|track| track.kind == "audio" && track.source == "embedded")
+        .filter_map(|track| track.index)
+        .collect();
+    audio_indices.sort_unstable();
+    audio_indices.dedup();
+    let mut subtitle_indices: Vec<usize> = tracks
+        .iter()
+        .filter(|track| track.kind == "subtitle" && track.source == "embedded")
+        .filter_map(|track| track.index)
+        .collect();
+    subtitle_indices.sort_unstable();
+    subtitle_indices.dedup();
+
+    let mut args: Vec<String> = vec![video_path];
+    for track in tracks.iter().filter(|track| track.source == "embedded") {
+        let Some(index) = track.index else { continue };
+        let selector = if track.kind == "audio" {
+            let Some(pos) = audio_indices.iter().position(|value| *value == index) else { continue };
+            format!("track:a{}", pos + 1)
+        } else if track.kind == "subtitle" {
+            let Some(pos) = subtitle_indices.iter().position(|value| *value == index) else { continue };
+            format!("track:s{}", pos + 1)
+        } else {
+            continue;
+        };
+        args.extend(["--edit".into(), selector]);
+        args.extend(["--set".into(), format!("language={}", clean_language(&track.language))]);
+        if !track.name.trim().is_empty() {
+            args.extend(["--set".into(), format!("name={}", track.name.trim())]);
+        }
+        args.extend(["--set".into(), format!("flag-default={}", i32::from(track.default))]);
+        if track.kind != "audio" {
+            args.extend([
+                "--set".into(), format!("flag-forced={}", i32::from(track.forced)),
+                "--set".into(), format!("flag-hearing-impaired={}", i32::from(track.hearing_impaired)),
+                "--set".into(), format!("flag-visual-impaired={}", i32::from(track.visual_impaired)),
+                "--set".into(), format!("flag-text-descriptions={}", i32::from(track.text_descriptions)),
+            ]);
+        }
+        args.extend([
+            "--set".into(), format!("flag-commentary={}", i32::from(track.commentary)),
+            "--set".into(), format!("flag-original={}", i32::from(track.original_language)),
+        ]);
+    }
+
+    let output = std::process::Command::new(&tool.path)
+        .args(&args)
+        .output()
+        .map_err(|e| format!("could not start mkvpropedit: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "mkvpropedit failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok("metadata updated".to_string())
+}
+
+#[tauri::command]
 pub async fn mux_video_advanced(
     app: AppHandle,
     queue: State<'_, SharedJobQueue>,

@@ -1086,7 +1086,11 @@
     "muxKeepAttachments": "Keep attachments (fonts, images)",
     "muxSplit": "Split output",
     "muxSplitMinutes": "minutes per part",
-    "muxStartPaused": "Start paused (resume when the PC is idle)"
+    "muxStartPaused": "Start paused (resume when the PC is idle)",
+    "muxMetadataOnly": "Edit track properties only (no remux)",
+    "muxMetadataOnlyHint": "Updates language, name and flags in the original MKV with mkvpropedit. Does not add the current subtitle, remove or reorder tracks.",
+    "muxMetadataApplied": "Track properties updated.",
+    "muxMetadataFailed": "Could not update track properties."
   },
   "video": {
     "playPause": "Play / Pause",

@@ -32,6 +32,7 @@ export interface MuxStartPayload {
   keepAttachments: boolean;
   splitMinutes: number | null;
   startPaused: boolean;
+  metadataOnly: boolean;
   tracks: MuxTrackSpec[];
   compress: MuxCompressOptions;
 }

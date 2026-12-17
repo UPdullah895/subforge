@@ -1106,6 +1106,26 @@ async function muxSubtitle(): Promise<void> {
 
 async function startMux(payload: MuxStartPayload): Promise<void> {
   if (!editor.videoPath || !editor.subtitlePath) return;
+  if (payload.metadataOnly) {
+    muxRunning.value = true;
+    muxError.value = null;
+    try {
+      await apiInvoke<string>("apply_mux_metadata", {
+        videoPath: editor.videoPath,
+        tracks: payload.tracks,
+      });
+      muxResultOutput.value = editor.videoPath;
+      muxResultSize.value = editor.media.sizeBytes ?? null;
+      muxDialogOpen.value = false;
+      toast.success(t("editor.muxMetadataApplied"));
+    } catch (e) {
+      muxError.value = e instanceof Error ? e.message : String(e);
+      toast.error(t("editor.muxMetadataFailed"), muxError.value ?? "");
+    } finally {
+      muxRunning.value = false;
+    }
+    return;
+  }
   muxRunning.value = true;
   muxPaused.value = payload.startPaused;
   muxProgress.value = 0;

@@ -110,6 +110,7 @@ const keepAttachments = ref(true);
 const splitEnabled = ref(false);
 const splitMinutes = ref(10);
 const startPaused = ref(false);
+const metadataOnly = ref(false);
 const capabilities = ref<{ cpuCores: number; gpuName: string | null; encoders: string[] } | null>(null);
 
 interface SavedPreset {
@@ -309,6 +310,7 @@ function start(): void {
     keepAttachments: keepAttachments.value,
     splitMinutes: splitEnabled.value && splitMinutes.value > 0 ? splitMinutes.value : null,
     startPaused: startPaused.value,
+    metadataOnly: metadataOnly.value,
     tracks: tracks.value.map((track) => ({ ...track })),
     compress: {
       enabled: compressEnabled.value,
@@ -534,7 +536,14 @@ function close(): void {
 
         <section class="space-y-3 rounded-lg border border-border bg-bg-secondary p-3">
           <label class="flex items-start gap-2 text-xs font-medium text-text-primary">
-            <input v-model="compressEnabled" type="checkbox" class="mt-0.5 accent-accent" :disabled="running" data-testid="mux-compress" />
+            <input v-model="metadataOnly" type="checkbox" class="mt-0.5 accent-accent" :disabled="running" data-testid="mux-metadata-only" />
+            <span>
+              {{ t("editor.muxMetadataOnly") }}
+              <small class="mt-0.5 block text-[10px] font-normal text-text-muted">{{ t("editor.muxMetadataOnlyHint") }}</small>
+            </span>
+          </label>
+          <label class="flex items-start gap-2 text-xs font-medium text-text-primary">
+            <input v-model="compressEnabled" type="checkbox" class="mt-0.5 accent-accent" :disabled="running || metadataOnly" data-testid="mux-compress" />
             <span>
               {{ t("editor.muxCompress") }}
               <small class="mt-0.5 block text-[10px] font-normal text-text-muted">{{ t("editor.muxCompressHint") }}</small>
