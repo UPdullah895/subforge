@@ -13,24 +13,74 @@ const previewSrc = ref("");
 const previewCues = ref<Array<{ startMs: number; endMs: number; text: string }>>([]);
 const previewError = ref("");
 const previewSubtitlePath = ref<string | null>(null);
+const previewTracks = ref<Array<{ id: string; label: string }>>([]);
+const previewExternalPath = ref<string | null>(null);
+const previewExternalCues = ref<Array<{ startMs: number; endMs: number; text: string }>>([]);
 
 async function openPreview(path: string): Promise<void> {
   previewPath.value = path;
   previewError.value = "";
   previewCues.value = [];
   previewSubtitlePath.value = null;
+  previewTracks.value = [];
+  previewExternalPath.value = null;
+  previewExternalCues.value = [];
   previewSrc.value = isTauri() ? convertFileSrc(path) : path;
   try {
     const sidecar = await apiInvoke<string | null>("editor_find_sidecar", { video: path });
-    previewSubtitlePath.value = sidecar;
+    previewExternalPath.value = sidecar;
     if (sidecar) {
       const loaded = await apiInvoke<{ cues: Array<{ start_ms?: number; end_ms?: number; startMs?: number; endMs?: number; text: string }> }>("editor_load_subtitle", { path: sidecar });
-      previewCues.value = (loaded.cues ?? []).map((cue) => ({
+      previewExternalCues.value = (loaded.cues ?? []).map((cue) => ({
         startMs: cue.startMs ?? cue.start_ms ?? 0,
         endMs: cue.endMs ?? cue.end_ms ?? 0,
         text: cue.text ?? "",
       }));
+      previewTracks.value.push({ id: "external", label: `${sidecar.split(/[\\/]/).pop()}` });
     }
+    try {
+      const media = await apiInvoke<{ streams: Array<{ kind: string; index: number; language?: string | null; title?: string | null; codec?: string }> }>("editor_probe", { path });
+      for (const stream of media.streams.filter((item) => item.kind === "subtitle")) {
+        previewTracks.value.push({
+          id: `stream:${stream.index}`,
+          label: `${stream.language || "und"} · ${stream.codec || "subtitle"} #${stream.index}${stream.title ? ` · ${stream.title}` : ""}`,
+        });
+      }
+    } catch {
+      // Embedded-probe failure leaves external subtitles available.
+    }
+  } catch (e) {
+    previewError.value = e instanceof Error ? e.message : String(e);
+  }
+}
+
+async function selectPreviewTrack(id: string): Promise<void> {
+  previewError.value = "";
+  if (id === "off") {
+    previewCues.value = [];
+    return;
+  }
+  if (id === "external") {
+    previewCues.value = previewExternalCues.value;
+    previewSubtitlePath.value = previewExternalPath.value;
+    return;
+  }
+  if (!id.startsWith("stream:") || !previewPath.value) return;
+  const streamIndex = Number(id.slice("stream:".length));
+  try {
+    const track = previewTracks.value.find((item) => item.id === id);
+    const path = await apiInvoke<string>("editor_extract_subtitle", {
+      video: previewPath.value,
+      streamIndex,
+      language: track?.label.split(" · ")[0] ?? null,
+    });
+    const loaded = await apiInvoke<{ cues: Array<{ start_ms?: number; end_ms?: number; startMs?: number; endMs?: number; text: string }> }>("editor_load_subtitle", { path });
+    previewCues.value = (loaded.cues ?? []).map((cue) => ({
+      startMs: cue.startMs ?? cue.start_ms ?? 0,
+      endMs: cue.endMs ?? cue.end_ms ?? 0,
+      text: cue.text ?? "",
+    }));
+    previewSubtitlePath.value = path;
   } catch (e) {
     previewError.value = e instanceof Error ? e.message : String(e);
   }
@@ -252,7 +302,7 @@ function badgeClass(status: ExternalSub["status"]): string {
         <button class="rounded-md p-1 text-text-muted hover:bg-bg-hover hover:text-text-primary" :title="t('common.close')" @click="closePreview">✕</button>
       </div>
       <div class="bg-bg-primary p-3">
-        <EditorPlayer :src="previewSrc" :cues="previewCues" :subtitle-name="previewSubtitleLabel()" />
+        <EditorPlayer :src="previewSrc" :cues="previewCues" :subtitle-name="previewSubtitleLabel()" :tracks="previewTracks" @select-track="selectPreviewTrack" />
         <p v-if="previewError" class="mt-1 text-[11px] text-error">{{ previewError }}</p>
       </div>
     </div>

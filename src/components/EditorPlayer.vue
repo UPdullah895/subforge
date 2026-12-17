@@ -14,7 +14,9 @@ const props = defineProps<{
   src: string;
   cues: PreviewCue[];
   subtitleName?: string | null;
+  tracks?: Array<{ id: string; label: string }>;
 }>();
+const emit = defineEmits<{ (e: "select-track", id: string): void }>();
 const { t } = useI18n();
 const video = ref<HTMLVideoElement | null>(null);
 const shell = ref<HTMLElement | null>(null);
@@ -73,10 +75,28 @@ function toggleOverlay(): void {
   showOverlay.value = !showOverlay.value;
 }
 function chooseSubtitle(on: boolean): void {
-  subtitleEnabled.value = on;
-  showOverlay.value = on;
+  if (!on) {
+    subtitleEnabled.value = false;
+    showOverlay.value = false;
+    emit("select-track", "off");
+  }
   trackMenuOpen.value = false;
 }
+
+function chooseTrack(id: string): void {
+  trackMenuOpen.value = false;
+  if (id === "off") {
+    subtitleEnabled.value = false;
+    showOverlay.value = false;
+    emit("select-track", "off");
+    return;
+  }
+  subtitleEnabled.value = true;
+  showOverlay.value = true;
+  emit("select-track", id);
+}
+
+const isArabic = computed(() => /[\u0600-\u06FF]/.test(activeText.value));
 
 function openVideoMenu(event: MouseEvent): void {
   trackMenuOpen.value = false;
@@ -135,7 +155,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
         @dblclick="fullscreen"
       />
       <div v-if="showOverlay && activeText" class="pointer-events-none absolute inset-0 flex items-end justify-center px-6 py-6">
-        <p class="subtitle-overlay whitespace-pre-line text-center text-lg font-medium leading-snug text-white [text-shadow:0_2px_4px_rgba(0,0,0,0.9)]" dir="auto">{{ activeText }}</p>
+        <p class="subtitle-overlay whitespace-pre-line text-center text-lg font-medium leading-snug text-white [text-shadow:0_2px_4px_rgba(0,0,0,0.9)]" :dir="isArabic ? 'rtl' : 'auto'">{{ activeText }}</p>
       </div>
     </div>
 
@@ -156,8 +176,16 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
         <button class="editor-tool !h-7 !rounded-e-none !px-1.5" :class="showOverlay ? 'bg-accent text-white shadow-sm' : 'bg-bg-primary text-text-muted'" :title="t('editor.overlayHint')" :aria-pressed="showOverlay" @click="toggleOverlay"><b>T</b></button>
         <button class="editor-tool !h-7 !rounded-s-none !border-s !border-border !px-1" :class="showOverlay ? 'bg-accent text-white shadow-sm' : 'bg-bg-primary text-text-muted'" :title="t('editor.overlayHint')" @click.stop="trackMenuOpen = !trackMenuOpen"><ChevronDown class="h-3.5 w-3.5" /></button>
         <div v-if="trackMenuOpen" class="absolute bottom-full end-0 z-50 mb-1 w-52 rounded-lg border border-border bg-bg-secondary p-1 text-[11px] text-text-primary shadow-2xl" @click.stop>
-          <button class="flex w-full items-center rounded-md px-2 py-1.5 text-start hover:bg-bg-hover" @click="chooseSubtitle(false)">{{ t("editor.noSubtitleTrack") }}</button>
-          <button v-if="cues.length" class="flex w-full items-center rounded-md px-2 py-1.5 text-start hover:bg-bg-hover" @click="chooseSubtitle(true)">{{ subtitleName || t("editor.subtitleFile") }}</button>
+          <button class="flex w-full items-center rounded-md px-2 py-1.5 text-start hover:bg-bg-hover" @click="chooseTrack('off')">{{ t("editor.noSubtitleTrack") }}</button>
+          <button
+            v-for="track in tracks ?? []"
+            :key="track.id"
+            class="flex w-full items-center rounded-md px-2 py-1.5 text-start hover:bg-bg-hover"
+            :class="{ 'bg-accent/15 text-accent': subtitleEnabled && subtitleName === track.label }"
+            @click="chooseTrack(track.id)"
+          >
+            {{ track.label }}
+          </button>
         </div>
       </div>
       <button class="editor-tool !h-7 !px-1.5" :title="muted ? t('editor.unmute') : t('editor.mute')" @click="toggleMute">
@@ -200,7 +228,41 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
   text-wrap: balance;
   user-select: none;
   pointer-events: none;
-  font-family: "Noto Sans Arabic", "Noto Naskh Arabic", var(--font-sans, sans-serif);
+  font-family: "Noto Sans Arabic", "Noto Naskh Arabic", "DejaVu Sans", "Segoe UI", var(--font-sans, sans-serif);
+}
+.video-shell:fullscreen {
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  flex-direction: column;
+  justify-content: center;
+  background: #000;
+  padding: 0;
+}
+.video-shell:fullscreen .video-frame {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 0;
+}
+.video-shell:fullscreen .video-frame video {
+  max-height: 100%;
+  width: 100%;
+  height: 100%;
+}
+.video-shell:fullscreen .video-controls {
+  width: 100%;
+  margin: 0;
+  border-radius: 0;
+  border-inline: 0;
+  border-bottom: 0;
+}
+.video-shell:fullscreen > .mt-1 {
+  padding: 0.35rem 1rem;
+  background: var(--bg-secondary, #111);
 }
 .video-frame {
   user-select: none;
