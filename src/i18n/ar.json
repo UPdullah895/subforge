@@ -205,7 +205,9 @@
     "autoTranslate": "ترجمة تلقائية",
     "mergeSubs": "دمج الترجمات",
     "openInEditor": "فتح في المحرر",
-    "previewInEditor": "معاينة مع الترجمات"
+    "previewInEditor": "معاينة مع الترجمات",
+    "previewSubtitles": "تم العثور على {count} سطر ترجمة",
+    "previewNoSubtitles": "لم يتم العثور على ترجمة خارجية"
   },
   "rename": {
     "title": "إعادة تسمية الملفات",
@@ -636,7 +638,9 @@
         "editor": "المحرر",
         "timeline": "الخط الزمني",
         "video": "تشغيل الفيديو"
-      }
+      },
+      "search": "بحث في الاختصارات…",
+      "noResults": "لا توجد اختصارات مطابقة"
     },
     "sections": {
       "general": "عام",
@@ -647,7 +651,9 @@
       "shortcuts": "الاختصارات",
       "mcp": "MCP",
       "updates": "التحديثات"
-    }
+    },
+    "systemNotifications": "إشعارات النظام",
+    "systemNotificationsDesc": "إظهار إشعارات النظام أيضاً عند انتهاء المهام؛ أوقفها للاكتفاء بإشعارات التطبيق."
   },
   "filePicker": {
     "saveTitle": "حفظ باسم",
@@ -1096,7 +1102,8 @@
     "muxWaitingIdle": "بانتظار خمول النظام لمدة دقيقتين…",
     "addSubtitleLanguage": "إضافة لغة ترجمة",
     "muxSimple": "بسيط",
-    "muxAdvanced": "متقدم"
+    "muxAdvanced": "متقدم",
+    "confirmReplaceVideo": "لديك تعديلات غير محفوظة على الترجمة. هل تريد فتح الفيديو الجديد وتجاهلها؟"
   },
   "video": {
     "playPause": "تشغيل / إيقاف",

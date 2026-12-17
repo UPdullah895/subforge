@@ -80,6 +80,7 @@ export interface AppConfig {
   clean_disabled_rules?: string[];
   shortcuts?: Record<string, string>;
   theme_palette_path?: string;
+  system_notifications?: boolean;
 }
 
 export interface ToolInfo {
@@ -191,6 +192,11 @@ export const useAppStore = defineStore("app", () => {
     }
   }
 
+  async function setSystemNotifications(enabled: boolean): Promise<void> {
+    if (config.value) config.value.system_notifications = enabled;
+    try { await apiInvoke("set_config", { config: config.value }); } catch { /* keep local state */ }
+  }
+
   async function setTheme(mode: ThemeMode) {
     theme.value = mode;
     if (config.value) {
@@ -274,6 +280,7 @@ export const useAppStore = defineStore("app", () => {
     discoverTools,
     loadToolStatus,
     setTheme,
+    setSystemNotifications,
     toggleTheme,
     applyThemePalette,
     setLanguage,

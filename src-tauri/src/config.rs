@@ -3,6 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use subforge_deps::{find_executable, SearchEnv};
 
+fn default_true() -> bool {
+    true
+}
+
 fn default_theme() -> String {
     "system".to_string()
 }
@@ -13,10 +17,6 @@ fn default_language() -> String {
 
 fn default_target_langs() -> Vec<String> {
     vec!["ar".to_string()]
-}
-
-fn default_true() -> bool {
-    true
 }
 
 fn default_search_online_before_translate() -> bool {
@@ -45,6 +45,8 @@ pub struct AppConfig {
     /// Optional JSON palette file applied over the active theme.
     #[serde(default)]
     pub theme_palette_path: Option<String>,
+    #[serde(default = "default_true")]
+    pub system_notifications: bool,
     // Falls back to "en" for config files saved before this field existed.
     #[serde(default = "default_language")]
     pub language: String,
@@ -126,6 +128,7 @@ impl Default for AppConfig {
         Self {
             theme: default_theme(),
             theme_palette_path: None,
+            system_notifications: true,
             language: default_language(),
             mkvmerge_path: None,
             mkvextract_path: None,

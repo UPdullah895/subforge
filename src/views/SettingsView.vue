@@ -361,6 +361,22 @@ const shortcutGroups = computed(() =>
 );
 const resolvedShortcuts = computed(() => resolveBindings(appStore.config?.shortcuts ?? {}));
 const shortcutConflicts = computed(() => findConflicts(resolvedShortcuts.value));
+const shortcutSearch = ref("");
+const filteredShortcutGroups = computed(() => {
+  const query = shortcutSearch.value.trim().toLowerCase();
+  return shortcutGroups.value
+    .map((group) => ({
+      ...group,
+      items: query
+        ? group.items.filter((entry) => {
+            const label = t(entry.labelKey).toLowerCase();
+            const binding = (resolvedShortcuts.value.get(entry.id) ?? entry.defaultBinding).toLowerCase();
+            return label.includes(query) || binding.includes(query) || entry.id.toLowerCase().includes(query);
+          })
+        : group.items,
+    }))
+    .filter((group) => group.items.length > 0);
+});
 const recordingShortcutId = ref<string | null>(null);
 
 function shortcutLabel(id: string): string {
@@ -860,6 +876,19 @@ onMounted(async () => {
               <option value="light">{{ t("settings.light") }}</option>
               <option value="system">{{ t("settings.system") }}</option>
             </select>
+          </div>
+          <div class="border-t border-border pt-4 flex items-center justify-between gap-4">
+            <div>
+              <p class="text-sm font-medium text-text-primary">{{ t("settings.systemNotifications") }}</p>
+              <p class="text-xs text-text-muted">{{ t("settings.systemNotificationsDesc") }}</p>
+            </div>
+            <input
+              type="checkbox"
+              data-testid="system-notifications-toggle"
+              :checked="appStore.config.system_notifications !== false"
+              class="accent-accent"
+              @change="appStore.setSystemNotifications(($event.target as HTMLInputElement).checked)"
+            />
           </div>
           <div class="border-t border-border pt-4 flex items-center justify-between">
             <div>
@@ -1479,8 +1508,19 @@ onMounted(async () => {
           </button>
         </div>
         <p class="text-xs text-text-muted -mt-1">{{ t("settings.shortcuts.desc") }}</p>
+        <div class="relative max-w-sm">
+          <Search class="pointer-events-none absolute start-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" />
+          <input
+            v-model="shortcutSearch"
+            type="search"
+            :placeholder="t('settings.shortcuts.search')"
+            data-testid="shortcuts-search"
+            class="w-full rounded-lg border border-border bg-bg-primary py-2 pe-3 ps-9 text-xs text-text-primary outline-none focus:border-accent"
+          />
+        </div>
+        <p v-if="!filteredShortcutGroups.length" class="text-xs text-text-muted">{{ t("settings.shortcuts.noResults") }}</p>
         <section
-          v-for="group in shortcutGroups"
+          v-for="group in filteredShortcutGroups"
           :key="group.id"
           class="space-y-2"
           :data-testid="`shortcuts-group-${group.id}`"

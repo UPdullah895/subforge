@@ -336,7 +336,10 @@ function close(): void {
 
 <template>
   <div class="fixed inset-0 z-[100] flex items-center justify-center bg-black/65 p-3" @click.self="close">
-    <div class="flex max-h-[95vh] w-[min(1120px,97vw)] flex-col overflow-hidden rounded-xl border border-border bg-bg-primary shadow-2xl">
+    <div
+      class="flex max-h-[95vh] flex-col overflow-hidden rounded-xl border border-border bg-bg-primary shadow-2xl"
+      :class="mode === 'simple' ? 'w-[min(740px,96vw)]' : 'w-[min(1020px,97vw)]'"
+    >
       <header class="flex items-center justify-between border-b border-border px-4 py-3">
         <div class="min-w-0">
           <h2 class="flex items-center gap-2 text-sm font-semibold text-text-primary">

@@ -1,10 +1,53 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { apiInvoke, isTauri } from "../api/client";
 import { useI18n } from "vue-i18n";
 import { FileVideo, ChevronDown, ChevronRight, Pencil, Languages, Combine, Clapperboard, Eye } from "lucide-vue-next";
 import type { ExternalSub, VideoFileInfo } from "../stores/batchStore";
 
 const { t } = useI18n();
+const previewPath = ref<string | null>(null);
+const previewSrc = ref("");
+const previewCues = ref<Array<{ startMs: number; endMs: number; text: string }>>([]);
+const previewText = ref("");
+const previewVideo = ref<HTMLVideoElement | null>(null);
+const previewError = ref("");
+
+async function openPreview(path: string): Promise<void> {
+  previewPath.value = path;
+  previewError.value = "";
+  previewText.value = "";
+  previewCues.value = [];
+  previewSrc.value = isTauri() ? convertFileSrc(path) : path;
+  try {
+    const sidecar = await apiInvoke<string | null>("editor_find_sidecar", { video: path });
+    if (sidecar) {
+      const loaded = await apiInvoke<{ cues: Array<{ start_ms?: number; end_ms?: number; startMs?: number; endMs?: number; text: string }> }>("editor_load_subtitle", { path: sidecar });
+      previewCues.value = (loaded.cues ?? []).map((cue) => ({
+        startMs: cue.startMs ?? cue.start_ms ?? 0,
+        endMs: cue.endMs ?? cue.end_ms ?? 0,
+        text: cue.text ?? "",
+      }));
+    }
+  } catch (e) {
+    previewError.value = e instanceof Error ? e.message : String(e);
+  }
+}
+
+function onPreviewTime(): void {
+  const ms = (previewVideo.value?.currentTime ?? 0) * 1000;
+  const cue = previewCues.value.find((item) => ms >= item.startMs && ms <= item.endMs);
+  previewText.value = cue?.text ?? "";
+}
+
+function closePreview(): void {
+  previewVideo.value?.pause();
+  previewPath.value = null;
+  previewSrc.value = "";
+  previewCues.value = [];
+  previewText.value = "";
+}
 
 const props = defineProps<{
   files: VideoFileInfo[];
@@ -115,7 +158,7 @@ function badgeClass(status: ExternalSub["status"]): string {
                   :title="t('batch.previewInEditor')"
                   :aria-label="t('batch.previewInEditor')"
                   data-testid="batch-preview-editor"
-                  @click="emit('openEditor', file.path)"
+                  @click="openPreview(file.path)"
                 >
                   <Eye class="w-4 h-4" />
                 </button>
@@ -200,5 +243,24 @@ function badgeClass(status: ExternalSub["status"]): string {
         </tr>
       </tbody>
     </table>
+  </div>
+
+  <div v-if="previewPath" class="fixed inset-0 z-[130] flex items-center justify-center bg-black/80 p-4" @click.self="closePreview">
+    <div class="flex max-h-[94vh] w-[min(1000px,96vw)] flex-col overflow-hidden rounded-xl border border-border bg-bg-primary shadow-2xl">
+      <div class="flex items-center justify-between border-b border-border px-4 py-3">
+        <p class="truncate text-xs font-medium text-text-primary" dir="auto">{{ previewPath.split(/[\\/]/).pop() }}</p>
+        <button class="editor-tool" :title="t('common.close')" @click="closePreview">✕</button>
+      </div>
+      <div class="relative bg-black">
+        <video ref="previewVideo" :src="previewSrc" controls autoplay class="max-h-[76vh] w-full" @timeupdate="onPreviewTime" />
+        <div v-if="previewText" class="pointer-events-none absolute inset-x-4 bottom-16 text-center">
+          <span class="inline-block rounded bg-black/70 px-2 py-1 text-lg font-medium text-white" dir="auto">{{ previewText }}</span>
+        </div>
+      </div>
+      <div class="flex items-center justify-between gap-2 border-t border-border px-4 py-2 text-[11px] text-text-muted">
+        <span>{{ previewCues.length ? t("batch.previewSubtitles", { count: previewCues.length }) : t("batch.previewNoSubtitles") }}</span>
+        <span v-if="previewError" class="text-error">{{ previewError }}</span>
+      </div>
+    </div>
   </div>
 </template>

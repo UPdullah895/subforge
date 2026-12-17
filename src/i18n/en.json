@@ -205,7 +205,9 @@
     "autoTranslate": "Auto-Translate",
     "mergeSubs": "Merge Subs",
     "openInEditor": "Open in editor",
-    "previewInEditor": "Preview with subtitles"
+    "previewInEditor": "Preview with subtitles",
+    "previewSubtitles": "{count} subtitle cues detected",
+    "previewNoSubtitles": "No external subtitle detected"
   },
   "rename": {
     "title": "Rename Files",
@@ -636,7 +638,9 @@
         "editor": "Editor",
         "timeline": "Timeline",
         "video": "Video playback"
-      }
+      },
+      "search": "Search shortcuts…",
+      "noResults": "No matching shortcuts"
     },
     "sections": {
       "general": "General",
@@ -647,7 +651,9 @@
       "shortcuts": "Shortcuts",
       "mcp": "MCP",
       "updates": "Updates"
-    }
+    },
+    "systemNotifications": "System notifications",
+    "systemNotificationsDesc": "Also show native desktop notifications for completed jobs; turn off to keep in-app notifications only."
   },
   "filePicker": {
     "saveTitle": "Save as",
@@ -1096,7 +1102,8 @@
     "muxWaitingIdle": "Waiting for the system to be idle for 2 minutes…",
     "addSubtitleLanguage": "Add subtitle language",
     "muxSimple": "Simple",
-    "muxAdvanced": "Advanced"
+    "muxAdvanced": "Advanced",
+    "confirmReplaceVideo": "You have unsaved subtitle changes. Open the new video and discard them?"
   },
   "video": {
     "playPause": "Play / Pause",

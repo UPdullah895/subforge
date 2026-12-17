@@ -192,8 +192,27 @@ function languageFromPath(path: string | null | undefined): string | null {
     const stream = editor.media.streams.find((entry) => entry.index === Number(extracted[1]));
     if (stream?.language) return stream.language;
   }
-  const match = path.toLowerCase().match(/\.(ar|ara|en|eng|fa|per|fr|fre|de|ger|es|spa|it|ita|pt|por|tr|tur|ru|rus|ja|jpn|ko|kor|zh|chi|hi|hin|ur|urd)\./);
-  return match ? match[1] : null;
+  const lower = path.toLowerCase();
+  const match = lower.match(/\.(ar|ara|en|eng|fa|per|fr|fre|de|ger|es|spa|it|ita|pt|por|tr|tur|ru|rus|ja|jpn|ko|kor|zh|chi|hi|hin|ur|urd)\./);
+  if (match) return match[1];
+  const token = lower.match(/(?:^|[._\-\s])(arabic|english|persian|french|german|spanish|italian|portuguese|turkish|russian|japanese|korean|chinese|hindi|urdu|ar|ara|en|eng|fa|per|fr|fre|de|ger|es|spa|it|ita|pt|por|tr|tur|ru|rus|ja|jpn|ko|kor|zh|chi|hi|hin|ur|urd)(?=[._\-\s]|$)/);
+  if (token) {
+    const words: Record<string, string> = { arabic: "ara", english: "eng", persian: "per", french: "fre", german: "ger", spanish: "spa", italian: "ita", portuguese: "por", turkish: "tur", russian: "rus", japanese: "jpn", korean: "kor", chinese: "chi", hindi: "hin", urdu: "urd" };
+    return words[token[1]] ?? token[1];
+  }
+  return null;
+}
+
+function inferLanguageFromCues(): string | null {
+  const sample = editor.cues.slice(0, 40).map((cue) => cue.text).join(" ");
+  if (!sample.trim()) return null;
+  if (/[\u0600-\u06FF]/.test(sample)) return "ara";
+  if (/[\u0590-\u05FF]/.test(sample)) return "heb";
+  if (/[\u4E00-\u9FFF]/.test(sample)) return "chi";
+  if (/[\u3040-\u30FF]/.test(sample)) return "jpn";
+  if (/[\uAC00-\uD7AF]/.test(sample)) return "kor";
+  if (/[\u0400-\u04FF]/.test(sample)) return "rus";
+  return "eng";
 }
 
 function languageLabel(code: string | null | undefined, fallback?: string | null): string {
@@ -371,6 +390,10 @@ async function openVideo(): Promise<void> {
 }
 
 async function loadVideo(path: string): Promise<void> {
+  if (editor.videoPath && editor.videoPath !== path && editor.dirty) {
+    const proceed = window.confirm(t("editor.confirmReplaceVideo"));
+    if (!proceed) return;
+  }
   await editor.openVideo(path);
   if (editor.error) return;
   panels.video = true;
@@ -378,7 +401,7 @@ async function loadVideo(path: string): Promise<void> {
   previewTried.value = false;
   videoSrc.value = isTauri() ? convertFileSrc(editor.previewPath || editor.videoPath || path) : path;
   selectedSubtitle.value = editor.subtitlePath ? "file" : "none";
-  subtitleLanguage.value = languageFromPath(editor.subtitlePath);
+  subtitleLanguage.value = languageFromPath(editor.subtitlePath) ?? inferLanguageFromCues();
   await nextTick();
   video.value?.load();
   if (video.value && editor.currentMs > 0) video.value.currentTime = editor.currentMs / 1000;
@@ -398,7 +421,7 @@ async function openSubtitle(): Promise<void> {
   });
   if (typeof path !== "string") return;
   await editor.openSubtitle(path);
-  subtitleLanguage.value = languageFromPath(path);
+  subtitleLanguage.value = languageFromPath(path) ?? inferLanguageFromCues();
   selectedRows.value = new Set();
   selectionAnchor.value = null;
   selectedSubtitle.value = "file";
@@ -1446,6 +1469,19 @@ function onKeydown(event: KeyboardEvent): void {
     closeModal();
     return;
   }
+  if (!modal.value && (event.ctrlKey || event.metaKey) && !event.altKey) {
+    const key = event.key.toLowerCase();
+    if (key === "z" && !event.shiftKey) {
+      event.preventDefault();
+      editor.undo();
+      return;
+    }
+    if ((key === "z" && event.shiftKey) || key === "y") {
+      event.preventDefault();
+      editor.redo();
+      return;
+    }
+  }
   const binding = bindingFromEvent(event);
   const action = binding ? actionByBinding.value.get(binding) : undefined;
   // Undo/redo must work even while focus is inside a cue textarea/input:
@@ -1500,7 +1536,7 @@ function saveUiState(): void {
 
 onMounted(async () => {
   loadUiState();
-  window.addEventListener("keydown", onKeydown);
+  window.addEventListener("keydown", onKeydown, true);
   window.addEventListener("beforeunload", beforeUnload);
   document.addEventListener("mouseleave", onAppMouseLeave);
   window.addEventListener("mousemove", onAppMouseMove);
@@ -1552,7 +1588,7 @@ onMounted(async () => {
     if (pendingSubtitle && editor.subtitlePath !== pendingSubtitle) {
       try {
         await editor.openSubtitle(pendingSubtitle);
-        subtitleLanguage.value = languageFromPath(pendingSubtitle);
+        subtitleLanguage.value = languageFromPath(pendingSubtitle) ?? inferLanguageFromCues();
         selectedSubtitle.value = "file";
         selectedRows.value = new Set();
       } catch {
@@ -1564,7 +1600,7 @@ onMounted(async () => {
   if (pendingSubtitle) {
     try {
       await editor.openSubtitle(pendingSubtitle);
-      subtitleLanguage.value = languageFromPath(pendingSubtitle);
+      subtitleLanguage.value = languageFromPath(pendingSubtitle) ?? inferLanguageFromCues();
       selectedSubtitle.value = "file";
     } catch {
       // Leave the empty editor usable.
@@ -1576,7 +1612,7 @@ onMounted(async () => {
       ? convertFileSrc(editor.previewPath || editor.videoPath)
       : editor.videoPath;
     selectedSubtitle.value = editor.subtitlePath ? "file" : "none";
-    subtitleLanguage.value = languageFromPath(editor.subtitlePath);
+    subtitleLanguage.value = languageFromPath(editor.subtitlePath) ?? inferLanguageFromCues();
     audioTrack.value = audioStreams.value.length ? 0 : null;
     await nextTick();
     video.value?.load();
@@ -1588,7 +1624,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener("keydown", onKeydown);
+  window.removeEventListener("keydown", onKeydown, true);
   window.removeEventListener("beforeunload", beforeUnload);
   document.removeEventListener("mouseleave", onAppMouseLeave);
   window.removeEventListener("mousemove", onAppMouseMove);

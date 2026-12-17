@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
-import type { ViewName } from "./appStore";
+import { useAppStore, type ViewName } from "./appStore";
 import { i18n } from "../i18n";
 
 export type NotificationKind =
@@ -95,6 +95,14 @@ export const useNotificationStore = defineStore("notifications", () => {
     });
     items.value = items.value.slice(0, MAX_ITEMS);
     persist();
+    try {
+      const app = useAppStore();
+      if (app.config?.system_notifications !== false && typeof Notification !== "undefined" && Notification.permission === "granted") {
+        new Notification(item.title ?? "SubForge", { body: item.body ?? "" });
+      }
+    } catch {
+      // Native notifications are best-effort.
+    }
   }
 
   function markRead(id: string): void {
