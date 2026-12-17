@@ -108,7 +108,99 @@ const useGpu = ref(false);
 const cpuPercent = ref(100);
 const capabilities = ref<{ cpuCores: number; gpuName: string | null; encoders: string[] } | null>(null);
 
+interface SavedPreset {
+  name: string;
+  compression: {
+    enabled: boolean;
+    encoder: string;
+    crf: number;
+    preset: string;
+    useGpu: boolean;
+    cpuPercent: number;
+  };
+  tracks: MuxTrackSpec[];
+}
+
+const PRESET_KEY = "subforge.muxPresets";
+const presets = ref<SavedPreset[]>([]);
+const presetName = ref("");
+
+function loadPresets(): void {
+  try {
+    const raw = localStorage.getItem(PRESET_KEY);
+    presets.value = raw ? (JSON.parse(raw) as SavedPreset[]) : [];
+  } catch {
+    presets.value = [];
+  }
+}
+
+function persistPresets(): void {
+  try {
+    localStorage.setItem(PRESET_KEY, JSON.stringify(presets.value));
+  } catch {
+    // Storage may be unavailable in a restricted environment.
+  }
+}
+
+function savePreset(): void {
+  const name = presetName.value.trim();
+  if (!name) return;
+  const entry: SavedPreset = {
+    name,
+    compression: {
+      enabled: compressEnabled.value,
+      encoder: encoder.value,
+      crf: crf.value,
+      preset: preset.value,
+      useGpu: useGpu.value,
+      cpuPercent: cpuPercent.value,
+    },
+    tracks: tracks.value.map((track) => ({ ...track })),
+  };
+  const existing = presets.value.findIndex((item) => item.name === name);
+  if (existing >= 0) presets.value[existing] = entry;
+  else presets.value.push(entry);
+  persistPresets();
+  presetName.value = "";
+}
+
+function applyPreset(name: string): void {
+  const entry = presets.value.find((item) => item.name === name);
+  if (!entry) return;
+  compressEnabled.value = entry.compression.enabled;
+  encoder.value = entry.compression.encoder as typeof encoder.value;
+  crf.value = entry.compression.crf;
+  preset.value = entry.compression.preset;
+  useGpu.value = entry.compression.useGpu;
+  cpuPercent.value = entry.compression.cpuPercent;
+  tracks.value = tracks.value.map((track) => {
+    const saved = entry.tracks.find(
+      (item) => item.key === track.key || (item.kind === track.kind && item.index === track.index && item.source === track.source)
+    );
+    if (!saved) return track;
+    return {
+      ...track,
+      enabled: saved.enabled,
+      language: saved.language,
+      name: saved.name,
+      default: saved.default,
+      forced: saved.forced,
+      hearingImpaired: saved.hearingImpaired,
+      visualImpaired: saved.visualImpaired,
+      commentary: saved.commentary,
+      originalLanguage: saved.originalLanguage,
+      textDescriptions: saved.textDescriptions,
+    };
+  });
+}
+
+function deletePreset(name: string): void {
+  presets.value = presets.value.filter((item) => item.name !== name);
+  persistPresets();
+}
+
 onMounted(async () => {
+  loadPresets();
   try {
     capabilities.value = await apiInvoke("mux_capabilities");
   } catch {
@@ -269,6 +361,43 @@ function close(): void {
             </button>
           </div>
         </div>
+
+        <section class="rounded-lg border border-border bg-bg-secondary p-3">
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-xs font-semibold text-text-primary">{{ t("editor.muxPresets") }}</h3>
+            <span class="text-[10px] text-text-muted">{{ t("editor.muxPresetsHint") }}</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-[11px]">
+            <select
+              class="min-w-40 rounded border border-border bg-bg-primary px-2 py-1 text-xs text-text-primary"
+              :disabled="running || !presets.length"
+              data-testid="mux-preset-select"
+              @change="applyPreset(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''"
+            >
+              <option value="">{{ t("editor.muxApplyPreset") }}</option>
+              <option v-for="item in presets" :key="item.name" :value="item.name">{{ item.name }}</option>
+            </select>
+            <input
+              v-model="presetName"
+              :disabled="running"
+              :placeholder="t('editor.muxPresetName')"
+              class="min-w-32 flex-1 rounded border border-border bg-bg-primary px-2 py-1 text-xs text-text-primary outline-none focus:border-accent"
+            />
+            <button class="editor-secondary !py-1" :disabled="running || !presetName.trim()" @click="savePreset">
+              {{ t("editor.muxSavePreset") }}
+            </button>
+            <button
+              v-for="item in presets"
+              :key="`del-${item.name}`"
+              class="rounded px-1.5 py-1 text-[10px] text-text-muted hover:bg-error/10 hover:text-error"
+              :title="`${t('editor.muxDeletePreset')}: ${item.name}`"
+              :disabled="running"
+              @click="deletePreset(item.name)"
+            >
+              ×
+            </button>
+          </div>
+        </section>
 
         <section class="rounded-lg border border-border bg-bg-secondary p-3">
           <div class="mb-2 flex flex-wrap items-center justify-between gap-2">

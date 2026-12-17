@@ -1076,7 +1076,13 @@
     "muxFlagDescriptions": "وصف نصي",
     "muxPaused": "متوقف مؤقتاً",
     "muxPause": "إيقاف مؤقت",
-    "muxResume": "متابعة"
+    "muxResume": "متابعة",
+    "muxPresets": "قوالب الدمج",
+    "muxPresetsHint": "احفظ اختيارات المسارات واللغات والأعلام والضغط لاستخدامها في حلقات أخرى.",
+    "muxPresetName": "اسم القالب",
+    "muxSavePreset": "حفظ القالب",
+    "muxApplyPreset": "تطبيق قالب…",
+    "muxDeletePreset": "حذف القالب"
   },
   "video": {
     "playPause": "تشغيل / إيقاف",

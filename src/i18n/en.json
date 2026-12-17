@@ -1076,7 +1076,13 @@
     "muxFlagDescriptions": "Text descriptions",
     "muxPaused": "Paused",
     "muxPause": "Pause",
-    "muxResume": "Resume"
+    "muxResume": "Resume",
+    "muxPresets": "Merge presets",
+    "muxPresetsHint": "Save track choices, languages, flags and compression for other episodes.",
+    "muxPresetName": "Preset name",
+    "muxSavePreset": "Save preset",
+    "muxApplyPreset": "Apply preset…",
+    "muxDeletePreset": "Delete preset"
   },
   "video": {
     "playPause": "Play / Pause",
