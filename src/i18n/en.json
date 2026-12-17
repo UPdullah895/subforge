@@ -1104,7 +1104,9 @@
     "addSubtitleLanguage": "Add subtitle language",
     "muxSimple": "Simple",
     "muxAdvanced": "Advanced",
-    "confirmReplaceVideo": "You have unsaved subtitle changes. Open the new video and discard them?"
+    "confirmReplaceVideo": "You have unsaved subtitle changes. Open the new video and discard them?",
+    "restoreDraftConfirm": "A saved draft from {time} was found for this video. Restore it?",
+    "draftRestored": "Draft restored"
   },
   "video": {
     "playPause": "Play / Pause",

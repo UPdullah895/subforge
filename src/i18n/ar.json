@@ -1104,7 +1104,9 @@
     "addSubtitleLanguage": "إضافة لغة ترجمة",
     "muxSimple": "بسيط",
     "muxAdvanced": "متقدم",
-    "confirmReplaceVideo": "لديك تعديلات غير محفوظة على الترجمة. هل تريد فتح الفيديو الجديد وتجاهلها؟"
+    "confirmReplaceVideo": "لديك تعديلات غير محفوظة على الترجمة. هل تريد فتح الفيديو الجديد وتجاهلها؟",
+    "restoreDraftConfirm": "توجد مسودة محفوظة لهذا الفيديو من {time}. هل تريد استعادتها؟",
+    "draftRestored": "تمت استعادة المسودة"
   },
   "video": {
     "playPause": "تشغيل / إيقاف",

@@ -408,6 +408,7 @@ async function loadVideo(path: string): Promise<void> {
   audioTrack.value = audioStreams.value.length ? 0 : null;
   await editor.loadWaveform();
   bindVideo();
+  await restoreDraftIfAny(path);
 }
 
 async function openSubtitle(): Promise<void> {
@@ -1534,10 +1535,71 @@ function saveUiState(): void {
   }
 }
 
+const DRAFTS_KEY = "subforge.editor.drafts";
+let draftTimer: ReturnType<typeof setTimeout> | null = null;
+
+interface EditorDraft {
+  subtitlePath: string | null;
+  cues: EditorCue[];
+  updatedAt: number;
+}
+
+function readDrafts(): Record<string, EditorDraft> {
+  try {
+    const raw = localStorage.getItem(DRAFTS_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, EditorDraft>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function persistDraft(): void {
+  if (!editor.videoPath || !editor.subtitlePath || !editor.dirty) return;
+  try {
+    const drafts = readDrafts();
+    drafts[editor.videoPath] = {
+      subtitlePath: editor.subtitlePath,
+      cues: JSON.parse(JSON.stringify(editor.cues)) as EditorCue[],
+      updatedAt: Date.now(),
+    };
+    const entries = Object.entries(drafts)
+      .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
+      .slice(0, 10);
+    localStorage.setItem(DRAFTS_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // Draft autosave is best-effort.
+  }
+}
+
+function scheduleDraftSave(): void {
+  if (draftTimer) clearTimeout(draftTimer);
+  draftTimer = setTimeout(persistDraft, 500);
+}
+
+async function restoreDraftIfAny(videoPath: string): Promise<void> {
+  const draft = readDrafts()[videoPath];
+  if (!draft || !Array.isArray(draft.cues) || !draft.cues.length) return;
+  const when = new Date(draft.updatedAt).toLocaleString();
+  if (!window.confirm(t("editor.restoreDraftConfirm", { time: when }))) return;
+  if (draft.subtitlePath && !editor.subtitlePath) {
+    await editor.openSubtitle(draft.subtitlePath).catch(() => undefined);
+  }
+  editor.replaceCues(draft.cues);
+  subtitleLanguage.value = languageFromPath(editor.subtitlePath) ?? inferLanguageFromCues();
+  toast.success(t("editor.draftRestored"));
+}
+
+watch(
+  () => [editor.videoPath, editor.subtitlePath, editor.cues] as const,
+  () => scheduleDraftSave(),
+  { deep: true }
+);
+
 onMounted(async () => {
   loadUiState();
   window.addEventListener("keydown", onKeydown, true);
   window.addEventListener("beforeunload", beforeUnload);
+  window.addEventListener("beforeunload", persistDraft);
   document.addEventListener("mouseleave", onAppMouseLeave);
   window.addEventListener("mousemove", onAppMouseMove);
   if (isTauri()) {
@@ -1626,6 +1688,9 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown, true);
   window.removeEventListener("beforeunload", beforeUnload);
+  window.removeEventListener("beforeunload", persistDraft);
+  if (draftTimer) clearTimeout(draftTimer);
+  persistDraft();
   document.removeEventListener("mouseleave", onAppMouseLeave);
   window.removeEventListener("mousemove", onAppMouseMove);
   clearControlsTimers();

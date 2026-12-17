@@ -300,6 +300,10 @@ export const useEditorStore = defineStore("editor", () => {
     }
   }
 
+  function replaceCues(next: EditorCue[]): void {
+    cues.value = cloneCues(next);
+  }
+
   function clearSubtitles(): void {
     subtitlePath.value = null;
     cues.value = [];
@@ -794,6 +798,7 @@ export const useEditorStore = defineStore("editor", () => {
     openVideo,
     openSubtitle,
     clearSubtitles,
+    replaceCues,
     save,
     loadWaveform,
     preparePreview,
