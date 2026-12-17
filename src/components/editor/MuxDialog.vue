@@ -111,6 +111,7 @@ const splitEnabled = ref(false);
 const splitMinutes = ref(10);
 const startPaused = ref(false);
 const metadataOnly = ref(false);
+const idleMode = ref(false);
 const capabilities = ref<{ cpuCores: number; gpuName: string | null; encoders: string[] } | null>(null);
 
 interface SavedPreset {
@@ -311,6 +312,7 @@ function start(): void {
     splitMinutes: splitEnabled.value && splitMinutes.value > 0 ? splitMinutes.value : null,
     startPaused: startPaused.value,
     metadataOnly: metadataOnly.value,
+    idleMode: idleMode.value,
     tracks: tracks.value.map((track) => ({ ...track })),
     compress: {
       enabled: compressEnabled.value,
@@ -385,6 +387,10 @@ function close(): void {
             <label class="flex items-center gap-2">
               <input v-model="startPaused" type="checkbox" :disabled="running" data-testid="mux-start-paused" />
               {{ t("editor.muxStartPaused") }}
+            </label>
+            <label class="flex items-center gap-2">
+              <input v-model="idleMode" type="checkbox" :disabled="running" data-testid="mux-idle-mode" />
+              {{ t("editor.muxIdleMode") }}
             </label>
           </div>
         </div>

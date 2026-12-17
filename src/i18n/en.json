@@ -1090,7 +1090,9 @@
     "muxMetadataOnly": "Edit track properties only (no remux)",
     "muxMetadataOnlyHint": "Updates language, name and flags in the original MKV with mkvpropedit. Does not add the current subtitle, remove or reorder tracks.",
     "muxMetadataApplied": "Track properties updated.",
-    "muxMetadataFailed": "Could not update track properties."
+    "muxMetadataFailed": "Could not update track properties.",
+    "muxIdleMode": "Start when the app is idle for 2 minutes",
+    "muxWaitingIdle": "Waiting for 2 minutes of inactivity…"
   },
   "video": {
     "playPause": "Play / Pause",

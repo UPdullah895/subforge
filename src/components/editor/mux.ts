@@ -33,6 +33,7 @@ export interface MuxStartPayload {
   splitMinutes: number | null;
   startPaused: boolean;
   metadataOnly: boolean;
+  idleMode: boolean;
   tracks: MuxTrackSpec[];
   compress: MuxCompressOptions;
 }

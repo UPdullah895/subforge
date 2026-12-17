@@ -122,6 +122,8 @@ const muxProgress = ref(0);
 const muxMessage = ref("");
 const muxError = ref<string | null>(null);
 const muxOutput = ref("");
+const muxPending = ref<MuxStartPayload | null>(null);
+let idleStartTimer: ReturnType<typeof setTimeout> | null = null;
 const muxResultOutput = ref<string | null>(null);
 const muxResultSize = ref<number | null>(null);
 const muxDefaultOutput = ref("");
@@ -1104,7 +1106,51 @@ async function muxSubtitle(): Promise<void> {
   muxDialogOpen.value = true;
 }
 
+function clearIdleWatcher(): void {
+  if (idleStartTimer) {
+    clearTimeout(idleStartTimer);
+    idleStartTimer = null;
+  }
+  window.removeEventListener("pointermove", wakeIdleWatcher);
+  window.removeEventListener("keydown", wakeIdleWatcher);
+  window.removeEventListener("pointerdown", wakeIdleWatcher);
+}
+
+function wakeIdleWatcher(): void {
+  if (!muxPending.value) return;
+  armIdleWatcher();
+}
+
+function armIdleWatcher(): void {
+  if (idleStartTimer) clearTimeout(idleStartTimer);
+  idleStartTimer = setTimeout(() => {
+    const pending = muxPending.value;
+    clearIdleWatcher();
+    muxPending.value = null;
+    if (pending) void launchMux(pending);
+  }, 120_000);
+}
+
 async function startMux(payload: MuxStartPayload): Promise<void> {
+  if (!editor.videoPath || !editor.subtitlePath) return;
+  if (payload.idleMode) {
+    muxPending.value = payload;
+    muxRunning.value = true;
+    muxPaused.value = false;
+    muxProgress.value = 0;
+    muxMessage.value = t("editor.muxWaitingIdle");
+    muxError.value = null;
+    window.addEventListener("pointermove", wakeIdleWatcher);
+    window.addEventListener("keydown", wakeIdleWatcher);
+    window.addEventListener("pointerdown", wakeIdleWatcher);
+    armIdleWatcher();
+    return;
+  }
+  await launchMux(payload);
+}
+
+async function launchMux(payload: MuxStartPayload): Promise<void> {
+  muxPending.value = null;
   if (!editor.videoPath || !editor.subtitlePath) return;
   if (payload.metadataOnly) {
     muxRunning.value = true;
@@ -1163,7 +1209,7 @@ async function startMux(payload: MuxStartPayload): Promise<void> {
 }
 
 async function togglePauseMux(): Promise<void> {
-  if (!muxJobId.value) return;
+  if (!muxJobId.value || muxPending.value) return;
   try {
     const command = muxPaused.value ? "resume_job" : "pause_job";
     await apiInvoke(command, { request: { job_id: muxJobId.value } });
@@ -1175,6 +1221,13 @@ async function togglePauseMux(): Promise<void> {
 }
 
 async function cancelMux(): Promise<void> {
+  if (muxPending.value) {
+    clearIdleWatcher();
+    muxPending.value = null;
+    muxRunning.value = false;
+    muxMessage.value = t("editor.muxCancelled");
+    return;
+  }
   if (!muxJobId.value) return;
   try {
     await apiInvoke("cancel_job", { request: { job_id: muxJobId.value } });
@@ -1531,6 +1584,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("mousemove", onAppMouseMove);
   clearControlsTimers();
   if (appLeaveTimer) clearTimeout(appLeaveTimer);
+  clearIdleWatcher();
   unlistenMuxProgress?.();
   unlistenMuxComplete?.();
   cancelAnimationFrame(raf);
