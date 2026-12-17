@@ -515,47 +515,30 @@ function close(): void {
                     </div>
                   </td>
                   <td class="px-2 py-1">
-                    <span class="rounded bg-bg-secondary px-1.5 py-0.5 text-[10px] text-text-secondary" :title="track.source === 'current' ? t('editor.subtitlePropsInEditor') : undefined">
-                      {{ track.source === "current" ? t("editor.muxCurrentSub") : t(track.kind === "audio" ? "editor.muxAudio" : "editor.muxSubtitles") }}
+                    <span class="rounded bg-bg-secondary px-1.5 py-0.5 text-[10px] text-text-secondary">
+                      {{ t(track.kind === "audio" ? "editor.muxAudio" : "editor.muxSubtitles") }}
                     </span>
                   </td>
                   <td v-if="mode === 'advanced'" class="px-2 py-1 font-mono text-[10px] text-text-muted">
-                    {{ track.source === "current" ? "sidecar" : `#${track.index} · ${track.codec}` }}
+                    {{ `#${track.index} · ${track.codec}` }}
                   </td>
                   <td class="px-2 py-1 text-center">
                     <input v-model="track.enabled" type="checkbox" :disabled="running" :data-testid="`mux-track-enabled-${track.key}`" />
                   </td>
-                  <td v-if="track.source !== 'current'" class="px-1 py-1">
-                    <input
-                      v-model="track.language"
-                      :disabled="running || !track.enabled"
-                      list="mux-language-codes"
-                      :placeholder="t('editor.muxLanguagePlaceholder')"
-                      :data-testid="`mux-track-language-${track.key}`"
-                      class="w-20 rounded border border-border bg-bg-primary px-1.5 py-1 font-mono text-[11px] text-text-primary outline-none focus:border-accent disabled:opacity-50"
-                    />
+                  <td class="px-1 py-1">
+                    <input v-model="track.language" :disabled="running || !track.enabled" list="mux-language-codes" :placeholder="t('editor.muxLanguagePlaceholder')" :data-testid="`mux-track-language-${track.key}`" class="w-20 rounded border border-border bg-bg-primary px-1.5 py-1 font-mono text-[11px] text-text-primary outline-none focus:border-accent disabled:opacity-50" />
                   </td>
-                  <td v-else class="px-2 py-1 text-text-muted" :title="t('editor.subtitlePropsInEditor')">—</td>
-                  <td v-if="mode === 'advanced' && track.source !== 'current'" class="px-1 py-1">
-                    <input
-                      v-model="track.name"
-                      :disabled="running || !track.enabled"
-                      :placeholder="t('editor.muxNamePlaceholder')"
-                      :data-testid="`mux-track-name-${track.key}`"
-                      class="w-full min-w-32 rounded border border-border bg-bg-primary px-1.5 py-1 text-[11px] text-text-primary outline-none focus:border-accent disabled:opacity-50"
-                      dir="auto"
-                    />
+                  <td v-if="mode === 'advanced'" class="px-1 py-1">
+                    <input v-model="track.name" :disabled="running || !track.enabled" :placeholder="t('editor.muxNamePlaceholder')" :data-testid="`mux-track-name-${track.key}`" class="w-full min-w-32 rounded border border-border bg-bg-primary px-1.5 py-1 text-[11px] text-text-primary outline-none focus:border-accent disabled:opacity-50" dir="auto" />
                   </td>
-                  <td v-else-if="mode === 'advanced'" class="px-2 py-1 text-text-muted" :title="t('editor.subtitlePropsInEditor')">—</td>
-                  <td v-if="track.source !== 'current'" class="px-2 py-1 text-center">
+                  <td class="px-2 py-1 text-center">
                     <input v-model="track.default" type="checkbox" :disabled="running || !track.enabled" :data-testid="`mux-track-default-${track.key}`" />
                   </td>
-                  <td v-else class="px-2 py-1 text-center text-text-muted" :title="t('editor.subtitlePropsInEditor')">—</td>
-                  <td v-if="mode === 'advanced' && track.source !== 'current'" class="px-2 py-1 text-center">
+                  <td v-if="mode === 'advanced'" class="px-2 py-1 text-center">
                     <input v-model="track.forced" type="checkbox" :disabled="running || !track.enabled || track.kind === 'audio'" :data-testid="`mux-track-forced-${track.key}`" />
                   </td>
-                  <td v-else-if="mode === 'advanced'" class="px-2 py-1 text-center text-text-muted" :title="t('editor.subtitlePropsInEditor')">—</td>
                 </tr>
+                </template>
               </tbody>
             </table>
           </div>
