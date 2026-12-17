@@ -151,6 +151,7 @@ pub fn run() {
             subtitle_sources_cmds::check_subsource_status,
             paths_cmds::path_is_dir,
             update_cmds::update_support,
+            update_cmds::system_theme_accent,
             editor::editor_probe,
             editor::editor_prepare_preview,
             editor::editor_clean_preview,

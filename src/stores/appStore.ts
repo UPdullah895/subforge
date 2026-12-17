@@ -108,6 +108,27 @@ export interface ToolRegistry {
 export type ViewName = "home" | "editor" | "subtitle" | "audio" | "batch" | "transcribe" | "translate" | "settings";
 
 export const useAppStore = defineStore("app", () => {
+  async function applySystemAccent(): Promise<void> {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement.style;
+    if (theme.value !== "system" || config.value?.theme_palette_path) {
+      root.removeProperty("--color-accent");
+      root.removeProperty("--color-accent-hover");
+      root.removeProperty("--color-accent-active");
+      return;
+    }
+    try {
+      const accent = await apiInvoke<string | null>("system_theme_accent");
+      if (accent) {
+        root.setProperty("--color-accent", accent);
+        root.setProperty("--color-accent-hover", accent);
+        root.setProperty("--color-accent-active", accent);
+      }
+    } catch {
+      // Not running under Hyprland: keep the built-in accent.
+    }
+  }
+
   const theme = ref<ThemeMode>("system");
   const systemPrefersLight = ref(false);
   if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
@@ -154,6 +175,7 @@ export const useAppStore = defineStore("app", () => {
       } else {
         applyPaletteStyles(null);
       }
+      await applySystemAccent();
     } catch {
       config.value = { theme: "system", language: "en" };
       theme.value = "system";
@@ -203,6 +225,7 @@ export const useAppStore = defineStore("app", () => {
       config.value.theme = mode;
       await saveConfig();
     }
+    await applySystemAccent();
   }
 
   async function toggleTheme() {
