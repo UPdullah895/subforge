@@ -49,6 +49,7 @@ import MuxDialog from "../components/editor/MuxDialog.vue";
 import MediaInfoDialog from "../components/editor/MediaInfoDialog.vue";
 import ContextMenu from "../components/ContextMenu.vue";
 import SubtitleTrackPanel from "../components/editor/SubtitleTrackPanel.vue";
+import { useFileDrop } from "../composables/useFileDrop";
 import type { MuxStartPayload } from "../components/editor/mux";
 
 const { t } = useI18n();
@@ -1639,6 +1640,45 @@ watch(
   { deep: true }
 );
 
+const VIDEO_EXTS = ["mkv", "mp4", "m4v", "mov", "webm", "avi", "ts", "m2ts"];
+const SUBTITLE_EXTS = ["srt", "ass", "ssa", "vtt"];
+
+function fileExt(path: string): string {
+  const name = path.split(/[\\/]/).pop() ?? "";
+  const dot = name.lastIndexOf(".");
+  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
+}
+
+async function openDroppedSubtitle(path: string): Promise<void> {
+  await editor.openSubtitle(path);
+  rememberPath(path);
+  detectedSidecarPath.value = null;
+  subtitleLanguage.value = languageFromPath(path) ?? inferLanguageFromCues();
+  selectedSubtitle.value = "file";
+  selectedRows.value = new Set();
+  selectionAnchor.value = null;
+  toast.success(t("editor.subtitleLoaded"), path);
+}
+
+const { dragging: dropDragging } = useFileDrop({
+  onDrop: (paths) => {
+    void (async () => {
+      for (const path of paths) {
+        const ext = fileExt(path);
+        if (VIDEO_EXTS.includes(ext)) {
+          await loadVideo(path);
+        } else if (SUBTITLE_EXTS.includes(ext)) {
+          if (!editor.videoPath) {
+            toast.info(t("editor.dropVideoFirst"));
+            continue;
+          }
+          await openDroppedSubtitle(path);
+        }
+      }
+    })();
+  },
+});
+
 onMounted(async () => {
   loadUiState();
   window.addEventListener("keydown", onKeydown, true);
@@ -1769,6 +1809,11 @@ watch(
 </script>
 
 <template>
+  <div v-if="dropDragging" class="pointer-events-none fixed inset-0 z-[120] flex items-center justify-center bg-accent/15 backdrop-blur-sm">
+    <div class="rounded-xl border-2 border-dashed border-accent bg-bg-secondary/95 px-6 py-4 text-sm font-medium text-text-primary shadow-2xl">
+      {{ t("editor.dropHint") }}
+    </div>
+  </div>
   <div class="flex h-full flex-col overflow-hidden">
     <div v-if="!isTauri()" class="m-6 rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm text-text-primary">
       {{ t("editor.desktopOnly") }}

@@ -103,6 +103,14 @@ watch(
   { deep: true }
 );
 const selectedKey = ref<string | null>(tracks.value[0]?.key ?? null);
+const selectedTrack = computed(() => tracks.value.find((track) => track.key === selectedKey.value) ?? null);
+const advancedFlags = [
+  { key: "hearingImpaired", labelKey: "editor.muxFlagHearing" },
+  { key: "visualImpaired", labelKey: "editor.muxFlagVisual" },
+  { key: "commentary", labelKey: "editor.muxFlagCommentary" },
+  { key: "originalLanguage", labelKey: "editor.muxFlagOriginal" },
+  { key: "textDescriptions", labelKey: "editor.muxFlagDescriptions" },
+] as const;
 const compressEnabled = ref(false);
 const encoder = ref<"h264" | "h265" | "av1" | "av2">("h264");
 const crf = ref(22);
@@ -463,7 +471,7 @@ function close(): void {
           <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="flex items-center gap-1.5 text-xs font-semibold text-text-primary">
-                {{ t("editor.muxIncludeTracks") }} ({{ tracks.filter((track) => track.enabled).length }}/{{ tracks.length }})
+                {{ t("editor.muxTracks") }} ({{ tracks.filter((track) => track.enabled).length }}/{{ tracks.length }})
                 <span class="font-normal text-text-muted" :title="t('editor.muxTracksHint')"><HelpCircle class="h-3.5 w-3.5" /></span>
               </h3>
             </div>
@@ -478,19 +486,23 @@ function close(): void {
             </div>
           </div>
           <div class="overflow-x-auto rounded-md border border-border bg-bg-primary">
-            <table class="w-full text-[11px]" :class="mode === 'advanced' ? 'min-w-[520px]' : 'min-w-[360px]'">
+            <table class="w-full text-[11px]" :class="mode === 'advanced' ? 'min-w-[900px]' : 'min-w-[480px]'">
               <thead class="border-b border-border text-text-muted">
                 <tr>
                   <th v-if="mode === 'advanced'" class="px-2 py-1.5 text-start font-medium">{{ t("editor.muxOrder") }}</th>
                   <th class="px-2 py-1.5 text-start font-medium">{{ t("editor.streamType") }}</th>
                   <th v-if="mode === 'advanced'" class="px-2 py-1.5 text-start font-medium">{{ t("editor.streamCodec") }}</th>
                   <th class="px-2 py-1.5 text-center font-medium">{{ t("editor.muxInclude") }}</th>
+                  <th class="px-2 py-1.5 text-start font-medium">{{ t("editor.language") }}</th>
+                  <th v-if="mode === 'advanced'" class="px-2 py-1.5 text-start font-medium">{{ t("editor.trackName") }}</th>
+                  <th class="px-2 py-1.5 text-center font-medium">{{ t("editor.defaultTrack") }}</th>
+                  <th v-if="mode === 'advanced'" class="px-2 py-1.5 text-center font-medium">{{ t("editor.muxForced") }}</th>
                 </tr>
               </thead>
               <tbody>
-                <template v-for="(track, index) in tracks" :key="track.key">
                 <tr
-                  v-if="track.source !== 'current'"
+                  v-for="(track, index) in tracks"
+                  :key="track.key"
                   class="cursor-pointer border-b border-border/60 last:border-0"
                   :class="{ 'opacity-45': !track.enabled, 'bg-accent/10': selectedKey === track.key }"
                   @click="selectedKey = track.key"
@@ -504,19 +516,61 @@ function close(): void {
                   </td>
                   <td class="px-2 py-1">
                     <span class="rounded bg-bg-secondary px-1.5 py-0.5 text-[10px] text-text-secondary">
-                      {{ t(track.kind === "audio" ? "editor.muxAudio" : "editor.muxSubtitles") }}
+                      {{ track.source === "current" ? t("editor.muxCurrentSub") : t(track.kind === "audio" ? "editor.muxAudio" : "editor.muxSubtitles") }}
                     </span>
                   </td>
                   <td v-if="mode === 'advanced'" class="px-2 py-1 font-mono text-[10px] text-text-muted">
-                    {{ `#${track.index} · ${track.codec}` }}
+                    {{ track.source === "current" ? "sidecar" : `#${track.index} · ${track.codec}` }}
                   </td>
                   <td class="px-2 py-1 text-center">
                     <input v-model="track.enabled" type="checkbox" :disabled="running" :data-testid="`mux-track-enabled-${track.key}`" />
                   </td>
+                  <td class="px-1 py-1">
+                    <input
+                      v-model="track.language"
+                      :disabled="running || !track.enabled"
+                      list="mux-language-codes"
+                      :placeholder="t('editor.muxLanguagePlaceholder')"
+                      :data-testid="`mux-track-language-${track.key}`"
+                      class="w-20 rounded border border-border bg-bg-primary px-1.5 py-1 font-mono text-[11px] text-text-primary outline-none focus:border-accent disabled:opacity-50"
+                    />
+                  </td>
+                  <td v-if="mode === 'advanced'" class="px-1 py-1">
+                    <input
+                      v-model="track.name"
+                      :disabled="running || !track.enabled"
+                      :placeholder="t('editor.muxNamePlaceholder')"
+                      :data-testid="`mux-track-name-${track.key}`"
+                      class="w-full min-w-32 rounded border border-border bg-bg-primary px-1.5 py-1 text-[11px] text-text-primary outline-none focus:border-accent disabled:opacity-50"
+                      dir="auto"
+                    />
+                  </td>
+                  <td class="px-2 py-1 text-center">
+                    <input v-model="track.default" type="checkbox" :disabled="running || !track.enabled" :data-testid="`mux-track-default-${track.key}`" />
+                  </td>
+                  <td v-if="mode === 'advanced'" class="px-2 py-1 text-center">
+                    <input v-model="track.forced" type="checkbox" :disabled="running || !track.enabled || track.kind === 'audio'" :data-testid="`mux-track-forced-${track.key}`" />
+                  </td>
                 </tr>
-                </template>
               </tbody>
             </table>
+          </div>
+          <div v-if="mode === 'advanced' && selectedTrack" class="mt-2 rounded-md border border-border bg-bg-primary p-2.5">
+            <div class="mb-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+              <span class="font-semibold text-text-primary">{{ t("editor.muxAdvancedFlags") }}</span>
+              <span class="text-text-muted">#{{ selectedTrack.index ?? "current" }} · {{ selectedTrack.codec }} · {{ selectedTrack.kind }}</span>
+            </div>
+            <div class="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-text-secondary">
+              <label v-for="flag in advancedFlags" :key="flag.key" class="inline-flex cursor-pointer items-center gap-1.5">
+                <input
+                  v-model="selectedTrack[flag.key]"
+                  type="checkbox"
+                  :disabled="running || !selectedTrack.enabled || (flag.key === 'textDescriptions' && selectedTrack.kind === 'audio')"
+                  :data-testid="`mux-track-${flag.key}`"
+                />
+                {{ t(flag.labelKey) }}
+              </label>
+            </div>
           </div>
           <datalist id="mux-language-codes">
             <option v-for="code in ['ara', 'eng', 'fre', 'ger', 'spa', 'ita', 'por', 'tur', 'rus', 'jpn', 'kor', 'chi', 'hin', 'urd', 'per']" :key="code" :value="code" />

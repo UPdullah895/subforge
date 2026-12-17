@@ -1110,7 +1110,10 @@
     "subtitleTrackProperties": "Subtitle track properties",
     "subtitleTrackPropertiesHint": "Language, name and flags for the current subtitle file when it is merged into the video.",
     "subtitlePropsInEditor": "Edit in Subtitle track properties under Subtitles on the editor page",
-    "muxIncludeTracks": "Tracks to include"
+    "muxIncludeTracks": "Tracks to include",
+    "subtitleLoaded": "Subtitle loaded",
+    "dropVideoFirst": "Open a video first, then drop a subtitle onto the window.",
+    "dropHint": "Drop a video, or drop a subtitle when a video is open"
   },
   "video": {
     "playPause": "Play / Pause",
