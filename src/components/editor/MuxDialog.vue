@@ -107,6 +107,8 @@ const preset = ref("medium");
 const useGpu = ref(false);
 const cpuPercent = ref(100);
 const keepAttachments = ref(true);
+const splitEnabled = ref(false);
+const splitMinutes = ref(10);
 const capabilities = ref<{ cpuCores: number; gpuName: string | null; encoders: string[] } | null>(null);
 
 interface SavedPreset {
@@ -304,6 +306,7 @@ function start(): void {
     outputPath: outputPath.value.trim(),
     videoStream: props.videoStream,
     keepAttachments: keepAttachments.value,
+    splitMinutes: splitEnabled.value && splitMinutes.value > 0 ? splitMinutes.value : null,
     tracks: tracks.value.map((track) => ({ ...track })),
     compress: {
       enabled: compressEnabled.value,
@@ -362,10 +365,20 @@ function close(): void {
               <FolderOpen class="h-3.5 w-3.5" /> {{ t("common.browse") }}
             </button>
           </div>
-          <label class="flex items-center gap-2 text-[11px] text-text-secondary">
-            <input v-model="keepAttachments" type="checkbox" :disabled="running" data-testid="mux-keep-attachments" />
-            {{ t("editor.muxKeepAttachments") }}
-          </label>
+          <div class="flex flex-wrap items-center gap-4 text-[11px] text-text-secondary">
+            <label class="flex items-center gap-2">
+              <input v-model="keepAttachments" type="checkbox" :disabled="running" data-testid="mux-keep-attachments" />
+              {{ t("editor.muxKeepAttachments") }}
+            </label>
+            <label class="flex items-center gap-2">
+              <input v-model="splitEnabled" type="checkbox" :disabled="running" data-testid="mux-split-enabled" />
+              {{ t("editor.muxSplit") }}
+            </label>
+            <label v-if="splitEnabled" class="flex items-center gap-1.5">
+              <input v-model.number="splitMinutes" type="number" min="1" max="600" :disabled="running" class="w-16 rounded border border-border bg-bg-primary px-1.5 py-0.5 text-center text-xs text-text-primary" />
+              {{ t("editor.muxSplitMinutes") }}
+            </label>
+          </div>
         </div>
 
         <section class="rounded-lg border border-border bg-bg-secondary p-3">

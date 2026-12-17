@@ -30,6 +30,7 @@ export interface MuxStartPayload {
   outputPath: string;
   videoStream: number | null;
   keepAttachments: boolean;
+  splitMinutes: number | null;
   tracks: MuxTrackSpec[];
   compress: MuxCompressOptions;
 }

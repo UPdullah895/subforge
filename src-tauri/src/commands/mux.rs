@@ -78,6 +78,8 @@ pub struct MuxRequest {
     #[serde(default = "default_true")]
     pub keep_attachments: bool,
     #[serde(default)]
+    pub split_minutes: Option<f64>,
+    #[serde(default)]
     pub compress: Option<MuxCompress>,
     #[serde(default)]
     pub chapters: Vec<MergeChapter>,
@@ -305,8 +307,50 @@ fn build_ffmpeg_args(req: &MuxRequest) -> Vec<String> {
         args.extend(["-threads".into(), threads]);
     }
 
-    args.push(req.output_path.clone());
+    let split = req.split_minutes.filter(|minutes| *minutes > 0.0);
+    if split.is_some() {
+        let seconds = split.unwrap_or(0.0) * 60.0;
+        args.extend([
+            "-f".into(),
+            "segment".into(),
+            "-segment_time".into(),
+            format!("{seconds:.0}"),
+            "-reset_timestamps".into(),
+            "1".into(),
+        ]);
+        args.push(split_output_path(&req.output_path));
+    } else {
+        args.push(req.output_path.clone());
+    }
     args
+}
+
+fn split_output_path(path: &str) -> String {
+    if let Some(stem) = path.strip_suffix(".mkv") {
+        format!("{stem}-%03d.mkv")
+    } else {
+        format!("{path}-%03d.mkv")
+    }
+}
+
+fn split_total_size(pattern: &str) -> Option<u64> {
+    let template = pattern.replace("%03d", "{n}");
+    let (prefix, suffix) = template.split_once("{n}")?;
+    let dir = Path::new(prefix).parent()?;
+    let file_prefix = Path::new(prefix).file_name()?.to_str()?;
+    let mut total = 0u64;
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(file_prefix) && name.ends_with(suffix) {
+            if let Ok(meta) = entry.metadata() {
+                if meta.is_file() {
+                    total += meta.len();
+                }
+            }
+        }
+    }
+    (total > 0).then_some(total)
 }
 
 fn signal_process(pid: Option<u32>, stop: bool) -> bool {
@@ -552,7 +596,7 @@ pub async fn mux_video_advanced(
                     title: chapter.title.clone(),
                 })
                 .collect();
-            if chapters.is_empty() {
+            if chapters.is_empty() || request.split_minutes.is_some() {
                 Ok(())
             } else {
                 let paths = tool_paths();
@@ -591,15 +635,18 @@ pub async fn mux_video_advanced(
             return;
         }
 
-        let output_size = tokio::fs::metadata(&request.output_path)
-            .await
-            .ok()
-            .map(|meta| meta.len());
+        let split_pattern = request.split_minutes.filter(|m| *m > 0.0).map(|_| split_output_path(&request.output_path));
+        let output_size = if let Some(pattern) = split_pattern.as_deref() {
+            split_total_size(pattern)
+        } else {
+            tokio::fs::metadata(&request.output_path).await.ok().map(|meta| meta.len())
+        };
         {
             let mut q = queue_clone.lock().unwrap();
             q.update_status(&job_id_clone, JobStatus::Completed);
             q.update_progress(&job_id_clone, 100.0, Some("Mux complete".to_string()));
         }
+        let completed_output = split_pattern.unwrap_or_else(|| request.output_path.clone());
         let _ = app_clone.emit(
             "job-completed",
             serde_json::json!({
@@ -607,7 +654,7 @@ pub async fn mux_video_advanced(
                 "kind": "mux",
                 "status": "completed",
                 "message": "Mux complete",
-                "output_path": request.output_path,
+                "output_path": completed_output,
                 "output_size": output_size,
             }),
         );
@@ -657,6 +704,7 @@ mod tests {
             duration_ms: 10_000,
             video_stream: Some(0),
             keep_attachments: true,
+            split_minutes: None,
             tracks: vec![
                 track("audio-1", "embedded", "audio", Some(1)),
                 track("current-subtitle", "current", "subtitle", None),

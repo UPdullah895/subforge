@@ -1124,6 +1124,7 @@ async function startMux(payload: MuxStartPayload): Promise<void> {
         durationMs: editor.durationMs,
         videoStream: payload.videoStream,
         keepAttachments: payload.keepAttachments,
+        splitMinutes: payload.splitMinutes,
         tracks: payload.tracks,
         compress: payload.compress,
         chapters: editor.chapters.map((chapter) => ({
