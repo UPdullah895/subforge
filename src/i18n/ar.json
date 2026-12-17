@@ -207,7 +207,8 @@
     "openInEditor": "فتح في المحرر",
     "previewInEditor": "معاينة مع الترجمات",
     "previewSubtitles": "تم العثور على {count} سطر ترجمة",
-    "previewNoSubtitles": "لم يتم العثور على ترجمة خارجية"
+    "previewNoSubtitles": "لم يتم العثور على ترجمة خارجية",
+    "previewSubtitlesOff": "الترجمة الخارجية متوقفة — فعّل الخيار لمعاينتها"
   },
   "rename": {
     "title": "إعادة تسمية الملفات",

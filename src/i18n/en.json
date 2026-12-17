@@ -207,7 +207,8 @@
     "openInEditor": "Open in editor",
     "previewInEditor": "Preview with subtitles",
     "previewSubtitles": "{count} subtitle cues detected",
-    "previewNoSubtitles": "No external subtitle detected"
+    "previewNoSubtitles": "No external subtitle detected",
+    "previewSubtitlesOff": "External subtitle is off — tick the box to preview it"
   },
   "rename": {
     "title": "Rename Files",
