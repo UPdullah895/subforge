@@ -161,7 +161,10 @@ async function confirmRename() {
           </div>
 
           <div>
-            <label class="block text-xs font-medium text-text-secondary">{{ t("rename.sourcePattern") }}</label>
+            <label class="flex items-center gap-1.5 text-xs font-medium text-text-secondary">
+              {{ t("rename.sourcePattern") }}
+              <span class="text-text-muted" :title="t('rename.sourcePatternHint')"><HelpCircle class="h-3.5 w-3.5" /></span>
+            </label>
             <input
               v-model="renameStore.manualInputPattern"
               type="text"
@@ -169,7 +172,6 @@ async function confirmRename() {
               :placeholder="t('rename.sourcePatternPlaceholder')"
               class="w-full px-3 py-2 rounded-lg bg-bg-primary border border-border font-mono text-xs text-text-primary focus:outline-none focus:border-accent"
             />
-            <span class="mt-1 inline-block text-text-muted" :title="t('rename.sourcePatternHint')"><HelpCircle class="h-3.5 w-3.5" /></span>
             <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
               <button
                 v-for="p in ['S{s}E{e}', '{s}x{e}', 'E{e}', '- {e} -', '[{e}]']"
@@ -193,8 +195,10 @@ async function confirmRename() {
           <div>
             <div class="flex items-center justify-between gap-2">
               <div>
-                <label class="block text-xs font-medium text-text-secondary">{{ t("rename.seasonRanges") }}</label>
-                <span class="ms-1 inline-block align-middle text-text-muted" :title="t('rename.seasonRangesHint')"><HelpCircle class="h-3.5 w-3.5" /></span>
+                <label class="flex items-center gap-1.5 text-xs font-medium text-text-secondary">
+                  {{ t("rename.seasonRanges") }}
+                  <span class="text-text-muted" :title="`${t('rename.seasonRangesHint')} ${t('rename.seasonExample')}`"><HelpCircle class="h-3.5 w-3.5" /></span>
+                </label>
               </div>
               <button
                 type="button"
@@ -268,18 +272,19 @@ async function confirmRename() {
                 </tbody>
               </table>
             </div>
-            <span class="mt-1 inline-block text-text-muted" :title="t('rename.seasonExample')"><HelpCircle class="h-3.5 w-3.5" /></span>
           </div>
 
           <div>
-            <label class="block text-xs font-medium text-text-secondary">{{ t("rename.fallbackStart") }}</label>
+            <label class="flex items-center gap-1.5 text-xs font-medium text-text-secondary">
+              {{ t("rename.fallbackStart") }}
+              <span class="text-text-muted" :title="t('rename.fallbackStartHint')"><HelpCircle class="h-3.5 w-3.5" /></span>
+            </label>
             <input
               v-model.number="renameStore.manualFallbackStart"
               type="number"
               min="1"
               class="mt-1 w-20 rounded border border-border bg-bg-primary px-2 py-1 text-center font-mono text-xs text-text-primary outline-none focus:border-accent"
             />
-            <span class="ms-1 inline-block align-middle text-text-muted" :title="t('rename.fallbackStartHint')"><HelpCircle class="h-3.5 w-3.5" /></span>
           </div>
 
           <div>

@@ -500,9 +500,9 @@ function close(): void {
                 </tr>
               </thead>
               <tbody>
+                <template v-for="(track, index) in tracks" :key="track.key">
                 <tr
-                  v-for="(track, index) in tracks"
-                  :key="track.key"
+                  v-if="track.source !== 'current'"
                   class="cursor-pointer border-b border-border/60 last:border-0"
                   :class="{ 'opacity-45': !track.enabled, 'bg-accent/10': selectedKey === track.key }"
                   @click="selectedKey = track.key"
