@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ChevronDown, ChevronLeft, ChevronRight, Maximize, Pause, Play, Volume2, VolumeX } from "lucide-vue-next";
+import ContextMenu from "./ContextMenu.vue";
 
 interface PreviewCue {
   startMs: number;
@@ -25,6 +26,8 @@ const muted = ref(false);
 const speed = ref(1);
 const showOverlay = ref(false);
 const subtitleEnabled = ref(false);
+const trackMenuOpen = ref(false);
+const videoMenu = ref<{ x: number; y: number } | null>(null);
 
 const activeText = computed(() => {
   if (!subtitleEnabled.value) return "";
@@ -72,6 +75,33 @@ function toggleOverlay(): void {
 function chooseSubtitle(on: boolean): void {
   subtitleEnabled.value = on;
   showOverlay.value = on;
+  trackMenuOpen.value = false;
+}
+
+function openVideoMenu(event: MouseEvent): void {
+  trackMenuOpen.value = false;
+  videoMenu.value = { x: event.clientX, y: event.clientY };
+}
+
+const videoMenuItems = computed(() => [
+  { id: "play", label: playing.value ? t("editor.pause") : t("editor.play") },
+  { id: "mute", label: muted.value ? t("editor.unmute") : t("editor.mute") },
+  { id: "overlay", label: subtitleEnabled.value && showOverlay.value ? t("editor.noSubtitleTrack") : t("editor.subtitleFile") },
+  { id: "skipback", label: `−10s (${t("editor.skipBack")})` },
+  { id: "skipforward", label: `+10s (${t("editor.skipForward")})` },
+  { id: "fullscreen", label: t("editor.fullscreen") },
+]);
+
+function selectVideoMenu(id: string): void {
+  if (id === "play") togglePlay();
+  else if (id === "mute") toggleMute();
+  else if (id === "overlay") {
+    if (subtitleEnabled.value && showOverlay.value) chooseSubtitle(false);
+    else { subtitleEnabled.value = true; showOverlay.value = true; }
+  } else if (id === "skipback") seek(currentMs.value - 10000);
+  else if (id === "skipforward") seek(currentMs.value + 10000);
+  else if (id === "fullscreen") void fullscreen();
+  videoMenu.value = null;
 }
 function onSpeed(): void {
   if (video.value) video.value.playbackRate = speed.value;
@@ -92,7 +122,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 
 <template>
   <div ref="shell" class="video-shell bg-bg-primary">
-    <div class="video-frame relative overflow-hidden rounded-lg border border-border bg-black">
+    <div class="video-frame relative overflow-hidden rounded-lg border border-border bg-black" @contextmenu.prevent.stop="openVideoMenu">
       <video
         ref="video"
         :src="src"
@@ -124,7 +154,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       <input class="editor-scrub min-w-16 flex-1" type="range" min="0" :max="Math.max(1, durationMs)" :value="currentMs" dir="ltr" @input="onScrub" />
       <div class="relative inline-flex">
         <button class="editor-tool !h-7 !rounded-e-none !px-1.5" :class="showOverlay ? 'bg-accent text-white shadow-sm' : 'bg-bg-primary text-text-muted'" :title="t('editor.overlayHint')" :aria-pressed="showOverlay" @click="toggleOverlay"><b>T</b></button>
-        <button class="editor-tool !h-7 !rounded-s-none !border-s !border-border !px-1" :class="showOverlay ? 'bg-accent text-white shadow-sm' : 'bg-bg-primary text-text-muted'" :title="t('editor.overlayHint')" @click="chooseSubtitle(false)"><ChevronDown class="h-3.5 w-3.5" /></button>
+        <button class="editor-tool !h-7 !rounded-s-none !border-s !border-border !px-1" :class="showOverlay ? 'bg-accent text-white shadow-sm' : 'bg-bg-primary text-text-muted'" :title="t('editor.overlayHint')" @click.stop="trackMenuOpen = !trackMenuOpen"><ChevronDown class="h-3.5 w-3.5" /></button>
+        <div v-if="trackMenuOpen" class="absolute bottom-full end-0 z-50 mb-1 w-52 rounded-lg border border-border bg-bg-secondary p-1 text-[11px] text-text-primary shadow-2xl" @click.stop>
+          <button class="flex w-full items-center rounded-md px-2 py-1.5 text-start hover:bg-bg-hover" @click="chooseSubtitle(false)">{{ t("editor.noSubtitleTrack") }}</button>
+          <button v-if="cues.length" class="flex w-full items-center rounded-md px-2 py-1.5 text-start hover:bg-bg-hover" @click="chooseSubtitle(true)">{{ subtitleName || t("editor.subtitleFile") }}</button>
+        </div>
       </div>
       <button class="editor-tool !h-7 !px-1.5" :title="muted ? t('editor.unmute') : t('editor.mute')" @click="toggleMute">
         <VolumeX v-if="muted || volume === 0" class="h-4 w-4" />
@@ -141,6 +175,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       <span v-else>{{ t("batch.previewNoSubtitles") }}</span>
       <span v-if="subtitleEnabled" class="max-w-64 truncate" :title="subtitleName ?? ''">{{ subtitleName }}</span>
     </div>
+    <ContextMenu
+      v-if="videoMenu"
+      :x="videoMenu.x"
+      :y="videoMenu.y"
+      :items="videoMenuItems"
+      @select="selectVideoMenu"
+      @close="videoMenu = null"
+    />
   </div>
 </template>
 
