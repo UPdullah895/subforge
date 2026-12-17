@@ -69,6 +69,20 @@ button:disabled,
   cursor: not-allowed;
 }
 
+input[type="number"] {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] input[type="number"],
+html[data-theme="light"] input[type="number"] {
+  color-scheme: light;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  opacity: 1;
+}
+
 body {
   font-family: Inter, system-ui, -apple-system, sans-serif;
   background-color: var(--color-bg-primary);

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { ChevronDown, Check, Save, Trash2 } from "lucide-vue-next";
+import { Plus, ChevronDown, Check, Save, Trash2 } from "lucide-vue-next";
 import { useEditorStore, type EditorCue } from "../../stores/editorStore";
 
 const props = defineProps<{
@@ -14,6 +14,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "change-subtitle", value: string): void;
   (e: "save-as"): void;
+  (e: "add-subtitle"): void;
 }>();
 
 const { t } = useI18n();
@@ -227,32 +228,6 @@ watch(
   }
 );
 
-function autoSizeTextarea(el: HTMLTextAreaElement): void {
-  el.style.height = "auto";
-  const max = 96;
-  el.style.height = `${Math.min(el.scrollHeight, max)}px`;
-  el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
-}
-
-function onTextInput(event: Event): void {
-  autoSizeTextarea(event.target as HTMLTextAreaElement);
-}
-
-async function resizeAllTextareas(): Promise<void> {
-  await nextTick();
-  document
-    .querySelectorAll<HTMLTextAreaElement>(".subtitle-table-text")
-    .forEach(autoSizeTextarea);
-}
-
-watch(
-  () => [editor.cues, page.value],
-  () => {
-    void resizeAllTextareas();
-  },
-  { deep: true }
-);
-
 function onLanguageChange(event: Event): void {
   emit("change-subtitle", (event.target as HTMLSelectElement).value);
 }
@@ -279,9 +254,23 @@ function onLanguageChange(event: Event): void {
             {{ choice.label }}
           </option>
         </select>
-        <button class="editor-tool" :disabled="!editor.subtitlePath && !editor.cues.length" @click="emit('save-as')">
+        <button
+          class="editor-tool !px-2"
+          :title="t('editor.addSubtitleLanguage')"
+          :aria-label="t('editor.addSubtitleLanguage')"
+          data-testid="subtitle-add-language"
+          @click="emit('add-subtitle')"
+        >
+          <Plus class="h-3.5 w-3.5" />
+        </button>
+        <button
+          class="editor-tool !px-2"
+          :disabled="!editor.subtitlePath && !editor.cues.length"
+          :title="t('editor.saveAs')"
+          :aria-label="t('editor.saveAs')"
+          @click="emit('save-as')"
+        >
           <Save class="h-3.5 w-3.5" />
-          <span class="hidden sm:inline">{{ t("editor.saveAs") }}</span>
         </button>
         <button class="editor-tool !px-1.5" :title="t('editor.collapseSection')" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
           <ChevronDown class="h-3.5 w-3.5 transition-transform" :class="{ '-rotate-90': collapsed }" />
@@ -344,7 +333,6 @@ function onLanguageChange(event: Event): void {
                 :value="displayText(cue)"
                 :dir="isArabic(cue.text) ? 'rtl' : 'auto'"
                 @click.stop
-                @input="onTextInput($event)"
                 @change="commitText(cue, $event)"
               />
             </td>
@@ -415,7 +403,9 @@ function onLanguageChange(event: Event): void {
   line-height: 1.4;
   min-height: 22px;
   max-height: 96px;
-  overflow-y: hidden;
+  height: auto;
+  field-sizing: content;
+  overflow-y: auto;
   font-family: "Noto Sans Arabic", "Noto Naskh Arabic", var(--font-sans, sans-serif);
 }
 </style>

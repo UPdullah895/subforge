@@ -2038,6 +2038,7 @@ watch(
               :table-height="tableHeight"
               compact
               @change-subtitle="changeSubtitle"
+              @add-subtitle="openSubtitle"
               @save-as="saveCurrent(true)"
             />
             <!-- Waveform -->

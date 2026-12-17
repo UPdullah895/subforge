@@ -2,7 +2,7 @@
 import { ref, computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useToastStore } from "../stores/toastStore";
-import { Search, Loader2, AlertTriangle, Check } from "lucide-vue-next";
+import { Search, Loader2, AlertTriangle, Check, HelpCircle } from "lucide-vue-next";
 import Modal from "./Modal.vue";
 import { useRenameStore, type Episode } from "../stores/renameStore";
 
@@ -169,7 +169,7 @@ async function confirmRename() {
               :placeholder="t('rename.sourcePatternPlaceholder')"
               class="w-full px-3 py-2 rounded-lg bg-bg-primary border border-border font-mono text-xs text-text-primary focus:outline-none focus:border-accent"
             />
-            <p class="mt-1 text-[10px] text-text-muted">{{ t("rename.sourcePatternHint") }}</p>
+            <span class="mt-1 inline-block text-text-muted" :title="t('rename.sourcePatternHint')"><HelpCircle class="h-3.5 w-3.5" /></span>
             <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
               <button
                 v-for="p in ['S{s}E{e}', '{s}x{e}', 'E{e}', '- {e} -', '[{e}]']"
@@ -194,7 +194,7 @@ async function confirmRename() {
             <div class="flex items-center justify-between gap-2">
               <div>
                 <label class="block text-xs font-medium text-text-secondary">{{ t("rename.seasonRanges") }}</label>
-                <p class="mt-0.5 text-[10px] text-text-muted">{{ t("rename.seasonRangesHint") }}</p>
+                <span class="ms-1 inline-block align-middle text-text-muted" :title="t('rename.seasonRangesHint')"><HelpCircle class="h-3.5 w-3.5" /></span>
               </div>
               <button
                 type="button"
@@ -268,7 +268,7 @@ async function confirmRename() {
                 </tbody>
               </table>
             </div>
-            <p class="mt-1.5 text-[10px] text-text-muted">{{ t("rename.seasonExample") }}</p>
+            <span class="mt-1 inline-block text-text-muted" :title="t('rename.seasonExample')"><HelpCircle class="h-3.5 w-3.5" /></span>
           </div>
 
           <div>
@@ -279,7 +279,7 @@ async function confirmRename() {
               min="1"
               class="mt-1 w-20 rounded border border-border bg-bg-primary px-2 py-1 text-center font-mono text-xs text-text-primary outline-none focus:border-accent"
             />
-            <p class="mt-1 text-[10px] text-text-muted">{{ t("rename.fallbackStartHint") }}</p>
+            <span class="ms-1 inline-block align-middle text-text-muted" :title="t('rename.fallbackStartHint')"><HelpCircle class="h-3.5 w-3.5" /></span>
           </div>
 
           <div>

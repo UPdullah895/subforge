@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
 import { useI18n } from "vue-i18n";
-import { FileVideo, ChevronDown, ChevronRight, Pencil, Languages, Combine, Clapperboard } from "lucide-vue-next";
+import { FileVideo, ChevronDown, ChevronRight, Pencil, Languages, Combine, Clapperboard, Eye } from "lucide-vue-next";
 import type { ExternalSub, VideoFileInfo } from "../stores/batchStore";
 
 const { t } = useI18n();
@@ -110,6 +110,15 @@ function badgeClass(status: ExternalSub["status"]): string {
             </td>
             <td class="px-4 py-3">
               <div class="flex items-center gap-1">
+                <button
+                  class="rounded p-1 text-text-muted transition-colors hover:bg-bg-hover hover:text-accent"
+                  :title="t('batch.previewInEditor')"
+                  :aria-label="t('batch.previewInEditor')"
+                  data-testid="batch-preview-editor"
+                  @click="emit('openEditor', file.path)"
+                >
+                  <Eye class="w-4 h-4" />
+                </button>
                 <button
                   class="rounded p-1 text-text-muted transition-colors hover:bg-bg-hover hover:text-accent"
                   :title="t('batch.openInEditor')"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { FolderOpen, Loader2, Scissors, X } from "lucide-vue-next";
+import { FolderOpen, Loader2, Scissors, X, HelpCircle } from "lucide-vue-next";
 import type { EditorStream } from "../../stores/editorStore";
 import { save as saveDialog } from "../../utils/dialog";
 
@@ -111,6 +111,7 @@ const splitEnabled = ref(false);
 const splitMinutes = ref(10);
 const startPaused = ref(false);
 const metadataOnly = ref(false);
+const mode = ref<"simple" | "advanced">("simple");
 const idleMode = ref(false);
 const capabilities = ref<{ cpuCores: number; gpuName: string | null; encoders: string[] } | null>(null);
 
@@ -335,7 +336,7 @@ function close(): void {
 
 <template>
   <div class="fixed inset-0 z-[100] flex items-center justify-center bg-black/65 p-3" @click.self="close">
-    <div class="flex max-h-[92vh] w-[min(760px,96vw)] flex-col overflow-hidden rounded-xl border border-border bg-bg-primary shadow-2xl">
+    <div class="flex max-h-[95vh] w-[min(1120px,97vw)] flex-col overflow-hidden rounded-xl border border-border bg-bg-primary shadow-2xl">
       <header class="flex items-center justify-between border-b border-border px-4 py-3">
         <div class="min-w-0">
           <h2 class="flex items-center gap-2 text-sm font-semibold text-text-primary">
@@ -344,9 +345,29 @@ function close(): void {
           </h2>
           <p class="mt-0.5 truncate text-[11px] text-text-muted" dir="auto">{{ videoName }}</p>
         </div>
-        <button class="editor-tool" :disabled="running" @click="close">
-          <X class="h-4 w-4" />
-        </button>
+        <div class="flex items-center gap-2">
+          <div class="inline-flex rounded-md border border-border p-0.5 text-[11px]">
+            <button
+              class="rounded px-2 py-1 transition-colors"
+              :class="mode === 'simple' ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-hover'"
+              data-testid="mux-mode-simple"
+              @click="mode = 'simple'"
+            >
+              {{ t("editor.muxSimple") }}
+            </button>
+            <button
+              class="rounded px-2 py-1 transition-colors"
+              :class="mode === 'advanced' ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-hover'"
+              data-testid="mux-mode-advanced"
+              @click="mode = 'advanced'"
+            >
+              {{ t("editor.muxAdvanced") }}
+            </button>
+          </div>
+          <button class="editor-tool" :disabled="running" @click="close">
+            <X class="h-4 w-4" />
+          </button>
+        </div>
       </header>
 
       <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
@@ -372,33 +393,33 @@ function close(): void {
             </button>
           </div>
           <div class="flex flex-wrap items-center gap-4 text-[11px] text-text-secondary">
-            <label class="flex items-center gap-2">
+            <label v-if="mode === 'advanced'" class="flex items-center gap-2">
               <input v-model="keepAttachments" type="checkbox" :disabled="running" data-testid="mux-keep-attachments" />
               {{ t("editor.muxKeepAttachments") }}
             </label>
-            <label class="flex items-center gap-2">
+            <label v-if="mode === 'advanced'" class="flex items-center gap-2">
               <input v-model="splitEnabled" type="checkbox" :disabled="running" data-testid="mux-split-enabled" />
               {{ t("editor.muxSplit") }}
             </label>
-            <label v-if="splitEnabled" class="flex items-center gap-1.5">
+            <label v-if="mode === 'advanced' && splitEnabled" class="flex items-center gap-1.5">
               <input v-model.number="splitMinutes" type="number" min="1" max="600" :disabled="running" class="w-16 rounded border border-border bg-bg-primary px-1.5 py-0.5 text-center text-xs text-text-primary" />
               {{ t("editor.muxSplitMinutes") }}
             </label>
-            <label class="flex items-center gap-2">
+            <label v-if="mode === 'advanced'" class="flex items-center gap-2">
               <input v-model="startPaused" type="checkbox" :disabled="running" data-testid="mux-start-paused" />
               {{ t("editor.muxStartPaused") }}
             </label>
-            <label class="flex items-center gap-2">
+            <label v-if="mode === 'advanced'" class="flex items-center gap-2">
               <input v-model="idleMode" type="checkbox" :disabled="running" data-testid="mux-idle-mode" />
               {{ t("editor.muxIdleMode") }}
             </label>
           </div>
         </div>
 
-        <section class="rounded-lg border border-border bg-bg-secondary p-3">
+        <section v-if="mode === 'advanced'" class="rounded-lg border border-border bg-bg-secondary p-3">
           <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h3 class="text-xs font-semibold text-text-primary">{{ t("editor.muxPresets") }}</h3>
-            <span class="text-[10px] text-text-muted">{{ t("editor.muxPresetsHint") }}</span>
+            <span class="text-text-muted" :title="t('editor.muxPresetsHint')"><HelpCircle class="h-3.5 w-3.5" /></span>
           </div>
           <div class="flex flex-wrap items-center gap-2 text-[11px]">
             <select
@@ -435,8 +456,10 @@ function close(): void {
         <section class="rounded-lg border border-border bg-bg-secondary p-3">
           <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="text-xs font-semibold text-text-primary">{{ t("editor.muxTracks") }} ({{ tracks.filter((track) => track.enabled).length }}/{{ tracks.length }})</h3>
-              <p class="mt-0.5 text-[10px] text-text-muted">{{ t("editor.muxTracksHint") }}</p>
+              <h3 class="flex items-center gap-1.5 text-xs font-semibold text-text-primary">
+                {{ t("editor.muxTracks") }} ({{ tracks.filter((track) => track.enabled).length }}/{{ tracks.length }})
+                <span class="font-normal text-text-muted" :title="t('editor.muxTracksHint')"><HelpCircle class="h-3.5 w-3.5" /></span>
+              </h3>
             </div>
             <div class="flex flex-wrap items-center gap-1 text-[10px]">
               <button class="text-accent hover:underline" @click="setAllTracks('audio', true)">{{ t("editor.muxAllAudio") }}</button>
@@ -449,17 +472,17 @@ function close(): void {
             </div>
           </div>
           <div class="overflow-x-auto rounded-md border border-border bg-bg-primary">
-            <table class="w-full min-w-[760px] text-[11px]">
+            <table class="w-full text-[11px]" :class="mode === 'advanced' ? 'min-w-[900px]' : 'min-w-[480px]'">
               <thead class="border-b border-border text-text-muted">
                 <tr>
-                  <th class="px-2 py-1.5 text-start font-medium">{{ t("editor.muxOrder") }}</th>
+                  <th v-if="mode === 'advanced'" class="px-2 py-1.5 text-start font-medium">{{ t("editor.muxOrder") }}</th>
                   <th class="px-2 py-1.5 text-start font-medium">{{ t("editor.streamType") }}</th>
-                  <th class="px-2 py-1.5 text-start font-medium">{{ t("editor.streamCodec") }}</th>
+                  <th v-if="mode === 'advanced'" class="px-2 py-1.5 text-start font-medium">{{ t("editor.streamCodec") }}</th>
                   <th class="px-2 py-1.5 text-center font-medium">{{ t("editor.muxInclude") }}</th>
                   <th class="px-2 py-1.5 text-start font-medium">{{ t("editor.language") }}</th>
-                  <th class="px-2 py-1.5 text-start font-medium">{{ t("editor.trackName") }}</th>
+                  <th v-if="mode === 'advanced'" class="px-2 py-1.5 text-start font-medium">{{ t("editor.trackName") }}</th>
                   <th class="px-2 py-1.5 text-center font-medium">{{ t("editor.defaultTrack") }}</th>
-                  <th class="px-2 py-1.5 text-center font-medium">{{ t("editor.muxForced") }}</th>
+                  <th v-if="mode === 'advanced'" class="px-2 py-1.5 text-center font-medium">{{ t("editor.muxForced") }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -470,7 +493,7 @@ function close(): void {
                   :class="{ 'opacity-45': !track.enabled, 'bg-accent/10': selectedKey === track.key }"
                   @click="selectedKey = track.key"
                 >
-                  <td class="px-1 py-1">
+                  <td v-if="mode === 'advanced'" class="px-1 py-1">
                     <div class="flex items-center gap-0.5">
                       <span class="w-5 font-mono text-text-muted">{{ index + 1 }}</span>
                       <button class="rounded p-0.5 text-text-muted hover:bg-bg-hover hover:text-text-primary disabled:opacity-20" :disabled="running || index === 0" :title="t('editor.muxMoveUp')" @click="moveTrack(index, -1)">↑</button>
@@ -482,7 +505,7 @@ function close(): void {
                       {{ track.source === "current" ? t("editor.muxCurrentSub") : t(track.kind === "audio" ? "editor.muxAudio" : "editor.muxSubtitles") }}
                     </span>
                   </td>
-                  <td class="px-2 py-1 font-mono text-[10px] text-text-muted">
+                  <td v-if="mode === 'advanced'" class="px-2 py-1 font-mono text-[10px] text-text-muted">
                     {{ track.source === "current" ? "sidecar" : `#${track.index} · ${track.codec}` }}
                   </td>
                   <td class="px-2 py-1 text-center">
@@ -498,7 +521,7 @@ function close(): void {
                       class="w-20 rounded border border-border bg-bg-primary px-1.5 py-1 font-mono text-[11px] text-text-primary outline-none focus:border-accent disabled:opacity-50"
                     />
                   </td>
-                  <td class="px-1 py-1">
+                  <td v-if="mode === 'advanced'" class="px-1 py-1">
                     <input
                       v-model="track.name"
                       :disabled="running || !track.enabled"
@@ -511,14 +534,14 @@ function close(): void {
                   <td class="px-2 py-1 text-center">
                     <input v-model="track.default" type="checkbox" :disabled="running || !track.enabled" :data-testid="`mux-track-default-${track.key}`" />
                   </td>
-                  <td class="px-2 py-1 text-center">
+                  <td v-if="mode === 'advanced'" class="px-2 py-1 text-center">
                     <input v-model="track.forced" type="checkbox" :disabled="running || !track.enabled || track.kind === 'audio'" :data-testid="`mux-track-forced-${track.key}`" />
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
-          <div v-if="selectedTrack" class="mt-2 rounded-md border border-border bg-bg-primary p-2.5">
+          <div v-if="mode === 'advanced' && selectedTrack" class="mt-2 rounded-md border border-border bg-bg-primary p-2.5">
             <div class="mb-1.5 flex flex-wrap items-center gap-2 text-[11px]">
               <span class="font-semibold text-text-primary">{{ t("editor.muxAdvancedFlags") }}</span>
               <span class="text-text-muted">#{{ selectedTrack.index ?? "current" }} · {{ selectedTrack.codec }} · {{ selectedTrack.kind }}</span>
@@ -540,19 +563,17 @@ function close(): void {
           </datalist>
         </section>
 
-        <section class="space-y-3 rounded-lg border border-border bg-bg-secondary p-3">
+        <section v-if="mode === 'advanced'" class="space-y-3 rounded-lg border border-border bg-bg-secondary p-3">
           <label class="flex items-start gap-2 text-xs font-medium text-text-primary">
             <input v-model="metadataOnly" type="checkbox" class="mt-0.5 accent-accent" :disabled="running" data-testid="mux-metadata-only" />
             <span>
-              {{ t("editor.muxMetadataOnly") }}
-              <small class="mt-0.5 block text-[10px] font-normal text-text-muted">{{ t("editor.muxMetadataOnlyHint") }}</small>
+              <span class="inline-flex items-center gap-1">{{ t("editor.muxMetadataOnly") }}<span class="font-normal text-text-muted" :title="t('editor.muxMetadataOnlyHint')"><HelpCircle class="h-3.5 w-3.5" /></span></span>
             </span>
           </label>
           <label class="flex items-start gap-2 text-xs font-medium text-text-primary">
             <input v-model="compressEnabled" type="checkbox" class="mt-0.5 accent-accent" :disabled="running || metadataOnly" data-testid="mux-compress" />
             <span>
-              {{ t("editor.muxCompress") }}
-              <small class="mt-0.5 block text-[10px] font-normal text-text-muted">{{ t("editor.muxCompressHint") }}</small>
+              <span class="inline-flex items-center gap-1">{{ t("editor.muxCompress") }}<span class="font-normal text-text-muted" :title="t('editor.muxCompressHint')"><HelpCircle class="h-3.5 w-3.5" /></span></span>
             </span>
           </label>
 
@@ -585,7 +606,7 @@ function close(): void {
             <label class="text-[11px] text-text-secondary">
               CRF
               <input v-model.number="crf" type="number" min="16" max="32" :disabled="running" class="mt-1 w-full rounded border border-border bg-bg-primary px-2 py-1 text-xs text-text-primary" />
-              <small class="mt-0.5 block text-[9px] text-text-muted">{{ t("editor.muxCrfHint") }}</small>
+              <span class="ms-1 inline-block align-middle text-text-muted" :title="t('editor.muxCrfHint')"><HelpCircle class="h-3 w-3" /></span>
             </label>
             <label class="text-[11px] text-text-secondary">
               {{ t("editor.muxPreset") }}
@@ -596,7 +617,7 @@ function close(): void {
             <label class="text-[11px] text-text-secondary">
               {{ t("editor.muxCpuPercent") }}
               <input v-model.number="cpuPercent" type="number" min="10" max="100" :disabled="running" class="mt-1 w-full rounded border border-border bg-bg-primary px-2 py-1 text-xs text-text-primary" />
-              <small class="mt-0.5 block text-[9px] text-text-muted">{{ t("editor.muxCpuPercentHint") }}</small>
+              <span class="ms-1 inline-block align-middle text-text-muted" :title="t('editor.muxCpuPercentHint')"><HelpCircle class="h-3 w-3" /></span>
             </label>
           </div>
         </section>
@@ -606,7 +627,7 @@ function close(): void {
             {{ compressEnabled ? t("editor.muxEstimateCompressed") : t("editor.muxEstimateCopy") }}:
             <strong class="text-text-primary">≈ {{ formatBytes(estimatedBytes) }}</strong>
           </span>
-          <span class="text-[10px] text-text-muted">{{ t("editor.muxEstimateNote") }}</span>
+          <span class="text-text-muted" :title="t('editor.muxEstimateNote')"><HelpCircle class="h-3.5 w-3.5" /></span>
         </div>
 
         <div v-if="running" class="space-y-1.5">

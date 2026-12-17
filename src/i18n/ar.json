@@ -204,7 +204,8 @@
     "rename": "إعادة تسمية",
     "autoTranslate": "ترجمة تلقائية",
     "mergeSubs": "دمج الترجمات",
-    "openInEditor": "فتح في المحرر"
+    "openInEditor": "فتح في المحرر",
+    "previewInEditor": "معاينة مع الترجمات"
   },
   "rename": {
     "title": "إعادة تسمية الملفات",
@@ -1092,7 +1093,10 @@
     "muxMetadataApplied": "تم تحديث خصائص المسارات.",
     "muxMetadataFailed": "تعذر تحديث خصائص المسارات.",
     "muxIdleMode": "البدء تلقائياً عند خمول البرنامج لمدة دقيقتين",
-    "muxWaitingIdle": "بانتظار خمول النظام لمدة دقيقتين…"
+    "muxWaitingIdle": "بانتظار خمول النظام لمدة دقيقتين…",
+    "addSubtitleLanguage": "إضافة لغة ترجمة",
+    "muxSimple": "بسيط",
+    "muxAdvanced": "متقدم"
   },
   "video": {
     "playPause": "تشغيل / إيقاف",

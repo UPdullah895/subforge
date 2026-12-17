@@ -204,7 +204,8 @@
     "rename": "Rename",
     "autoTranslate": "Auto-Translate",
     "mergeSubs": "Merge Subs",
-    "openInEditor": "Open in editor"
+    "openInEditor": "Open in editor",
+    "previewInEditor": "Preview with subtitles"
   },
   "rename": {
     "title": "Rename Files",
@@ -1092,7 +1093,10 @@
     "muxMetadataApplied": "Track properties updated.",
     "muxMetadataFailed": "Could not update track properties.",
     "muxIdleMode": "Start when the app is idle for 2 minutes",
-    "muxWaitingIdle": "Waiting for the system to be idle for 2 minutes…"
+    "muxWaitingIdle": "Waiting for the system to be idle for 2 minutes…",
+    "addSubtitleLanguage": "Add subtitle language",
+    "muxSimple": "Simple",
+    "muxAdvanced": "Advanced"
   },
   "video": {
     "playPause": "Play / Pause",
