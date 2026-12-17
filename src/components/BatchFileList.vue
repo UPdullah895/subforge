@@ -1,37 +1,24 @@
 <script setup lang="ts">
+import EditorPlayer from "./EditorPlayer.vue";
 import { ref, computed } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { apiInvoke, isTauri } from "../api/client";
 import { useI18n } from "vue-i18n";
-import { FileVideo, ChevronDown, ChevronRight, Pencil, Languages, Combine, Clapperboard, Eye, Play, Pause, Volume2, VolumeX, Maximize } from "lucide-vue-next";
+import { FileVideo, ChevronDown, ChevronRight, Pencil, Languages, Combine, Clapperboard, Eye } from "lucide-vue-next";
 import type { ExternalSub, VideoFileInfo } from "../stores/batchStore";
 
 const { t } = useI18n();
 const previewPath = ref<string | null>(null);
 const previewSrc = ref("");
 const previewCues = ref<Array<{ startMs: number; endMs: number; text: string }>>([]);
-const previewText = ref("");
-const previewVideo = ref<HTMLVideoElement | null>(null);
 const previewError = ref("");
 const previewSubtitlePath = ref<string | null>(null);
-const previewSubtitleOn = ref(false);
-const previewPlaying = ref(false);
-const previewCurrent = ref(0);
-const previewDuration = ref(0);
-const previewMuted = ref(false);
-const previewShell = ref<HTMLElement | null>(null);
 
 async function openPreview(path: string): Promise<void> {
   previewPath.value = path;
   previewError.value = "";
-  previewText.value = "";
   previewCues.value = [];
   previewSubtitlePath.value = null;
-  previewSubtitleOn.value = false;
-  previewPlaying.value = false;
-  previewCurrent.value = 0;
-  previewDuration.value = 0;
-  previewMuted.value = false;
   previewSrc.value = isTauri() ? convertFileSrc(path) : path;
   try {
     const sidecar = await apiInvoke<string | null>("editor_find_sidecar", { video: path });
@@ -49,67 +36,17 @@ async function openPreview(path: string): Promise<void> {
   }
 }
 
-function onPreviewTime(): void {
-  const ms = (previewVideo.value?.currentTime ?? 0) * 1000;
-  previewCurrent.value = ms;
-  const cue = previewSubtitleOn.value
-    ? previewCues.value.find((item) => ms >= item.startMs && ms <= item.endMs)
-    : undefined;
-  previewText.value = cue?.text ?? "";
-}
-
-function togglePreview(): void {
-  const el = previewVideo.value;
-  if (!el) return;
-  if (el.paused) void el.play();
-  else el.pause();
-}
-
-function onPreviewMeta(): void {
-  previewDuration.value = (previewVideo.value?.duration ?? 0) * 1000;
-}
-
-function seekPreview(event: Event): void {
-  const ms = Number((event.target as HTMLInputElement).value);
-  if (previewVideo.value) previewVideo.value.currentTime = ms / 1000;
-  previewCurrent.value = ms;
-}
-
-function togglePreviewMute(): void {
-  const el = previewVideo.value;
-  if (!el) return;
-  el.muted = !el.muted;
-  previewMuted.value = el.muted;
-}
-
-async function fullscreenPreview(): Promise<void> {
-  const target = previewShell.value;
-  if (!target) return;
-  if (document.fullscreenElement) await document.exitFullscreen();
-  else await target.requestFullscreen?.();
-}
-
-function previewTime(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
+function closePreview(): void {
+  previewPath.value = null;
+  previewSrc.value = "";
+  previewCues.value = [];
+  previewError.value = "";
 }
 
 function previewSubtitleLabel(): string {
   const path = previewSubtitlePath.value ?? "";
   const name = path.split(/[\\/]/).pop() ?? "";
   return name || path;
-}
-
-function closePreview(): void {
-  previewVideo.value?.pause();
-  previewPath.value = null;
-  previewSrc.value = "";
-  previewCues.value = [];
-  previewText.value = "";
-  previewSubtitlePath.value = null;
-  previewSubtitleOn.value = false;
 }
 
 const props = defineProps<{
@@ -314,55 +251,9 @@ function badgeClass(status: ExternalSub["status"]): string {
         <p class="truncate text-xs font-medium text-text-primary" dir="auto">{{ previewPath.split(/[\\/]/).pop() }}</p>
         <button class="rounded-md p-1 text-text-muted hover:bg-bg-hover hover:text-text-primary" :title="t('common.close')" @click="closePreview">✕</button>
       </div>
-      <div ref="previewShell" class="space-y-2 bg-bg-primary p-3">
-        <div class="relative overflow-hidden rounded-lg border border-border bg-black">
-          <video
-            ref="previewVideo"
-            :src="previewSrc"
-            class="max-h-[74vh] w-full"
-            @click="togglePreview"
-            @timeupdate="onPreviewTime"
-            @loadedmetadata="onPreviewMeta"
-            @play="previewPlaying = true"
-            @pause="previewPlaying = false"
-            @dblclick="fullscreenPreview"
-          />
-          <div v-if="previewSubtitleOn && previewText" class="pointer-events-none absolute inset-x-4 bottom-4 text-center">
-            <span class="inline-block rounded bg-black/75 px-2 py-1 text-lg font-medium text-white" dir="auto">{{ previewText }}</span>
-          </div>
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-bg-secondary px-2 py-1.5">
-          <button class="inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-bg-hover hover:text-text-primary" :title="previewPlaying ? t('editor.pause') : t('editor.play')" @click="togglePreview">
-            <Pause v-if="previewPlaying" class="h-4 w-4" />
-            <Play v-else class="h-4 w-4" />
-          </button>
-          <span class="font-mono text-[11px] text-text-muted">{{ previewTime(previewCurrent) }} / {{ previewTime(previewDuration) }}</span>
-          <input
-            type="range"
-            min="0"
-            :max="Math.max(1, previewDuration)"
-            :value="previewCurrent"
-            class="h-1 min-w-24 flex-1 accent-accent"
-            @input="seekPreview"
-          />
-          <button class="inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-bg-hover" :title="t('editor.mute')" @click="togglePreviewMute">
-            <VolumeX v-if="previewMuted" class="h-4 w-4" />
-            <Volume2 v-else class="h-4 w-4" />
-          </button>
-          <button class="inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-bg-hover" :title="t('editor.fullscreen')" @click="fullscreenPreview">
-            <Maximize class="h-4 w-4" />
-          </button>
-          <label class="ms-auto inline-flex items-center gap-1.5 rounded-md border border-border bg-bg-primary px-2 py-1 text-[11px] text-text-secondary">
-            <input v-model="previewSubtitleOn" type="checkbox" :disabled="!previewCues.length" data-testid="batch-preview-subtitle-toggle" />
-            <span class="max-w-52 truncate" :title="previewSubtitleLabel()">{{ previewSubtitlePath ? previewSubtitleLabel() : t("editor.noSubtitleTrack") }}</span>
-          </label>
-        </div>
-        <div class="flex items-center justify-between gap-2 text-[11px] text-text-muted">
-          <span v-if="previewSubtitleOn && previewCues.length">{{ t("batch.previewSubtitles", { count: previewCues.length }) }}</span>
-          <span v-else-if="previewSubtitlePath && !previewSubtitleOn">{{ t("batch.previewSubtitlesOff") }}</span>
-          <span v-else>{{ t("batch.previewNoSubtitles") }}</span>
-          <span v-if="previewError" class="text-error">{{ previewError }}</span>
-        </div>
+      <div class="bg-bg-primary p-3">
+        <EditorPlayer :src="previewSrc" :cues="previewCues" :subtitle-name="previewSubtitleLabel()" />
+        <p v-if="previewError" class="mt-1 text-[11px] text-error">{{ previewError }}</p>
       </div>
     </div>
   </div>
