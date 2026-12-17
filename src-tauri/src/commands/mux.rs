@@ -528,6 +528,154 @@ pub async fn mux_capabilities() -> Result<MuxCapabilities, String> {
     })
 }
 
+#[cfg(target_os = "windows")]
+fn platform_idle_seconds() -> f64 {
+    use std::mem::size_of;
+    #[repr(C)]
+    struct LastInputInfo {
+        cb_size: u32,
+        dw_time: u32,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetLastInputInfo(info: *mut LastInputInfo) -> i32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetTickCount() -> u32;
+    }
+    unsafe {
+        let mut info = LastInputInfo {
+            cb_size: size_of::<LastInputInfo>() as u32,
+            dw_time: 0,
+        };
+        if GetLastInputInfo(&mut info) != 0 {
+            ((GetTickCount().wrapping_sub(info.dw_time)) as f64) / 1000.0
+        } else {
+            0.0
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn platform_idle_seconds() -> f64 {
+    let output = std::process::Command::new("/usr/sbin/ioreg")
+        .args(["-c", "IOHIDSystem", "-d", "1"])
+        .output();
+    let Ok(output) = output else { return 0.0 };
+    if !output.status.success() {
+        return 0.0;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        if let Some((_, value)) = line.split_once("HIDIdleTime") {
+            if let Some(raw) = value.split('=').nth(1) {
+                let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
+                if let Ok(ns) = digits.parse::<u64>() {
+                    return ns as f64 / 1_000_000_000.0;
+                }
+            }
+        }
+    }
+    0.0
+}
+
+#[cfg(target_os = "linux")]
+fn linux_interrupt_input_count() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/interrupts").ok()?;
+    let mut total = 0u64;
+    for line in text.lines() {
+        let lower = line.to_ascii_lowercase();
+        if lower.contains("xhci") || lower.contains("i8042") {
+            for token in line.split_whitespace() {
+                if let Ok(value) = token.parse::<u64>() {
+                    total = total.saturating_add(value);
+                }
+            }
+        }
+    }
+    Some(total)
+}
+
+#[cfg(target_os = "linux")]
+fn platform_idle_seconds() -> f64 {
+    use std::sync::Mutex;
+    use std::time::Instant;
+    static LAST: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
+
+    // 1) X11/XWayland idle helper when installed.
+    if let Ok(output) = std::process::Command::new("xprintidle").output() {
+        if output.status.success() {
+            if let Ok(ms) = String::from_utf8_lossy(&output.stdout).trim().parse::<f64>() {
+                return ms / 1000.0;
+            }
+        }
+    }
+
+    // 2) GNOME Mutter idle monitor over the session bus (gdbus is standard).
+    if let Ok(output) = std::process::Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--dest",
+            "org.gnome.Mutter.IdleMonitor",
+            "--object-path",
+            "/org/gnome/Mutter/IdleMonitor/Core",
+            "--method",
+            "org.gnome.Mutter.IdleMonitor.GetIdletime",
+        ])
+        .output()
+    {
+        if output.status.success() {
+            let text = String::from_utf8_lossy(&output.stdout);
+            if let Some(pos) = text.find("uint64 ") {
+                let digits: String = text[pos + 7..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                if let Ok(ms) = digits.parse::<f64>() {
+                    return ms / 1000.0;
+                }
+            }
+        }
+    }
+
+    // 3) systemd-logind idle hint where the desktop integrates with it.
+    let session = std::env::var("XDG_SESSION_ID").unwrap_or_default();
+    if !session.is_empty() {
+        if let Ok(output) = std::process::Command::new("loginctl")
+            .args(["show-session", &session, "-p", "IdleHint"])
+            .output()
+        {
+            if output.status.success()
+                && String::from_utf8_lossy(&output.stdout).trim() == "IdleHint=yes"
+            {
+                return 3600.0;
+            }
+        }
+    }
+
+    // 4) Wayland/Hyprland fallback: USB/PS2 input interrupts in /proc/interrupts.
+    if let Some(total) = linux_interrupt_input_count() {
+        let now = Instant::now();
+        let mut guard = LAST.lock().unwrap();
+        match *guard {
+            Some((previous, since)) if previous == total => now.duration_since(since).as_secs_f64(),
+            _ => {
+                *guard = Some((total, now));
+                0.0
+            }
+        }
+    } else {
+        0.0
+    }
+}
+
+#[tauri::command]
+pub fn system_idle_seconds() -> f64 {
+    platform_idle_seconds()
+}
+
 #[tauri::command]
 pub fn apply_mux_metadata(video_path: String, tracks: Vec<MuxTrackSpec>) -> Result<String, String> {
     let paths = tool_paths();

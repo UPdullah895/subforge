@@ -1092,7 +1092,7 @@
     "muxMetadataApplied": "Track properties updated.",
     "muxMetadataFailed": "Could not update track properties.",
     "muxIdleMode": "Start when the app is idle for 2 minutes",
-    "muxWaitingIdle": "Waiting for 2 minutes of inactivity…"
+    "muxWaitingIdle": "Waiting for the system to be idle for 2 minutes…"
   },
   "video": {
     "playPause": "Play / Pause",

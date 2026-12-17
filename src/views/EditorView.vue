@@ -1108,7 +1108,7 @@ async function muxSubtitle(): Promise<void> {
 
 function clearIdleWatcher(): void {
   if (idleStartTimer) {
-    clearTimeout(idleStartTimer);
+    clearInterval(idleStartTimer as unknown as ReturnType<typeof setInterval>);
     idleStartTimer = null;
   }
   window.removeEventListener("pointermove", wakeIdleWatcher);
@@ -1116,19 +1116,29 @@ function clearIdleWatcher(): void {
   window.removeEventListener("pointerdown", wakeIdleWatcher);
 }
 
-function wakeIdleWatcher(): void {
+async function checkSystemIdle(): Promise<void> {
   if (!muxPending.value) return;
-  armIdleWatcher();
+  try {
+    const idleSeconds = await apiInvoke<number>("system_idle_seconds");
+    if (idleSeconds >= 120 && muxPending.value) {
+      const pending = muxPending.value;
+      clearIdleWatcher();
+      muxPending.value = null;
+      await launchMux(pending);
+    }
+  } catch {
+    // Keep polling; the fallback command may be temporarily unavailable.
+  }
+}
+
+function wakeIdleWatcher(): void {
+  void checkSystemIdle();
 }
 
 function armIdleWatcher(): void {
   if (idleStartTimer) clearTimeout(idleStartTimer);
-  idleStartTimer = setTimeout(() => {
-    const pending = muxPending.value;
-    clearIdleWatcher();
-    muxPending.value = null;
-    if (pending) void launchMux(pending);
-  }, 120_000);
+  void checkSystemIdle();
+  idleStartTimer = setInterval(() => void checkSystemIdle(), 5000) as unknown as ReturnType<typeof setTimeout>;
 }
 
 async function startMux(payload: MuxStartPayload): Promise<void> {
