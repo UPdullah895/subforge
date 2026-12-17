@@ -1109,7 +1109,8 @@
     "draftRestored": "Draft restored",
     "subtitleTrackProperties": "Subtitle track properties",
     "subtitleTrackPropertiesHint": "Language, name and flags for the current subtitle file when it is merged into the video.",
-    "subtitlePropsInEditor": "Edit in Subtitle track properties under Subtitles on the editor page"
+    "subtitlePropsInEditor": "Edit in Subtitle track properties under Subtitles on the editor page",
+    "muxIncludeTracks": "Tracks to include"
   },
   "video": {
     "playPause": "Play / Pause",

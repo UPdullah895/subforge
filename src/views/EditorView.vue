@@ -69,6 +69,7 @@ let appLeaveTimer: ReturnType<typeof setTimeout> | null = null;
 const audioTrack = ref<number | null>(null);
 const selectedSubtitle = ref("none");
 const subtitleLanguage = ref<string | null>(null);
+const detectedSidecarPath = ref<string | null>(null);
 const subtitleMeta = reactive({
   language: "und",
   name: "",
@@ -275,6 +276,10 @@ const subtitleChoices = computed(() => {
   ];
   if (editor.subtitlePath) {
     choices.push({ value: "file", label: languageLabel(subtitleLanguage.value) });
+  } else if (detectedSidecarPath.value) {
+    const name = detectedSidecarPath.value.split(/[\\/]/).pop() ?? detectedSidecarPath.value;
+    const lang = languageLabel(languageFromPath(detectedSidecarPath.value), t("editor.subtitleFile"));
+    choices.push({ value: "sidecar", label: `${lang} · ${name}` });
   }
   const seen = new Set<string>();
   if (subtitleLanguage.value) seen.add(languageKey(subtitleLanguage.value));
@@ -418,6 +423,13 @@ async function loadVideo(path: string): Promise<void> {
   }
   await editor.openVideo(path);
   if (editor.error) return;
+  detectedSidecarPath.value = null;
+  if (editor.subtitlePath) {
+    detectedSidecarPath.value = editor.subtitlePath;
+    editor.clearSubtitles();
+    subtitleLanguage.value = null;
+    selectedSubtitle.value = "none";
+  }
   panels.video = true;
   videoError.value = null;
   previewTried.value = false;
@@ -815,6 +827,12 @@ async function changeSubtitle(value: string): Promise<void> {
     editor.clearSubtitles();
     subtitleLanguage.value = null;
     selectedSubtitle.value = "none";
+    return;
+  }
+  if (value === "sidecar" && detectedSidecarPath.value) {
+    await editor.openSubtitle(detectedSidecarPath.value);
+    subtitleLanguage.value = languageFromPath(detectedSidecarPath.value) ?? inferLanguageFromCues();
+    selectedSubtitle.value = "file";
     return;
   }
   if (value === "file") return;

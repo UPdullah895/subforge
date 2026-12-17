@@ -1109,7 +1109,8 @@
     "draftRestored": "تمت استعادة المسودة",
     "subtitleTrackProperties": "خصائص مسار الترجمة",
     "subtitleTrackPropertiesHint": "اللغة والاسم والأعلام لملف الترجمة الحالي عند دمجه في الفيديو.",
-    "subtitlePropsInEditor": "تُعدَّل من «خصائص مسار الترجمة» تحت النصوص في صفحة المونتاج"
+    "subtitlePropsInEditor": "تُعدَّل من «خصائص مسار الترجمة» تحت النصوص في صفحة المونتاج",
+    "muxIncludeTracks": "المسارات المطلوب تضمينها"
   },
   "video": {
     "playPause": "تشغيل / إيقاف",
