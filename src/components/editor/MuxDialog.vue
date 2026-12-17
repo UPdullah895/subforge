@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { FolderOpen, Loader2, Scissors, X, HelpCircle } from "lucide-vue-next";
 import type { EditorStream } from "../../stores/editorStore";
@@ -19,6 +19,7 @@ const props = defineProps<{
   audioStreams: EditorStream[];
   subtitleStreams: EditorStream[];
   subtitleLanguage?: string | null;
+  subtitleMeta?: Partial<MuxTrackSpec>;
   initialOutput: string;
   videoStream: number | null;
   running: boolean;
@@ -80,17 +81,27 @@ const tracks = ref<MuxTrackSpec[]>([
     index: null,
     codec: "subtitle",
     enabled: true,
-    language: props.subtitleLanguage || "und",
-    name: "",
-    default: false,
-    forced: false,
-    hearingImpaired: false,
-    visualImpaired: false,
-    commentary: false,
-    originalLanguage: false,
-    textDescriptions: false,
+    language: props.subtitleMeta?.language || props.subtitleLanguage || "und",
+    name: props.subtitleMeta?.name ?? "",
+    default: props.subtitleMeta?.default ?? false,
+    forced: props.subtitleMeta?.forced ?? false,
+    hearingImpaired: props.subtitleMeta?.hearingImpaired ?? false,
+    visualImpaired: props.subtitleMeta?.visualImpaired ?? false,
+    commentary: props.subtitleMeta?.commentary ?? false,
+    originalLanguage: props.subtitleMeta?.originalLanguage ?? false,
+    textDescriptions: props.subtitleMeta?.textDescriptions ?? false,
   },
 ]);
+watch(
+  () => props.subtitleMeta,
+  (meta) => {
+    if (!meta || props.running) return;
+    tracks.value = tracks.value.map((track) =>
+      track.source === "current" ? { ...track, ...meta } : track
+    );
+  },
+  { deep: true }
+);
 const selectedKey = ref<string | null>(tracks.value[0]?.key ?? null);
 const selectedTrack = computed(() => tracks.value.find((track) => track.key === selectedKey.value) ?? null);
 const advancedFlags = [

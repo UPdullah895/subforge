@@ -48,6 +48,7 @@ import TranscribeView from "./TranscribeView.vue";
 import MuxDialog from "../components/editor/MuxDialog.vue";
 import MediaInfoDialog from "../components/editor/MediaInfoDialog.vue";
 import ContextMenu from "../components/ContextMenu.vue";
+import SubtitleTrackPanel from "../components/editor/SubtitleTrackPanel.vue";
 import type { MuxStartPayload } from "../components/editor/mux";
 
 const { t } = useI18n();
@@ -68,6 +69,24 @@ let appLeaveTimer: ReturnType<typeof setTimeout> | null = null;
 const audioTrack = ref<number | null>(null);
 const selectedSubtitle = ref("none");
 const subtitleLanguage = ref<string | null>(null);
+const subtitleMeta = reactive({
+  language: "und",
+  name: "",
+  default: false,
+  forced: false,
+  hearingImpaired: false,
+  visualImpaired: false,
+  commentary: false,
+  originalLanguage: false,
+  textDescriptions: false,
+});
+function onSubtitleMetaChange(key: keyof typeof subtitleMeta, value: string | boolean): void {
+  (subtitleMeta as Record<string, string | boolean>)[key] = value;
+}
+
+watch(subtitleLanguage, (value) => {
+  subtitleMeta.language = value || "und";
+}, { immediate: true });
 const subtitleLoading = ref(false);
 const selectedRows = ref<Set<string>>(new Set());
 const selectionAnchor = ref<string | null>(null);
@@ -1231,7 +1250,9 @@ async function launchMux(payload: MuxStartPayload): Promise<void> {
         keepAttachments: payload.keepAttachments,
         splitMinutes: payload.splitMinutes,
         startPaused: payload.startPaused,
-        tracks: payload.tracks,
+        tracks: payload.tracks.map((track) =>
+          track.source === "current" ? { ...track, ...subtitleMeta } : track
+        ),
         compress: payload.compress,
         chapters: editor.chapters.map((chapter) => ({
           startMs: chapter.timeMs,
@@ -2147,6 +2168,7 @@ watch(
               @add-subtitle="openSubtitle"
               @save-as="saveCurrent(true)"
             />
+            <SubtitleTrackPanel :meta="subtitleMeta" @change="onSubtitleMetaChange" />
             <!-- Waveform -->
             <div v-if="layoutMode === 'classic' && panels.waveform" class="rounded-lg border border-border bg-bg-secondary p-3">
               <div class="mb-2 flex flex-wrap items-center justify-between gap-2">

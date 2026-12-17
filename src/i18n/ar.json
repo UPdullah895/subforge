@@ -1106,7 +1106,9 @@
     "muxAdvanced": "متقدم",
     "confirmReplaceVideo": "لديك تعديلات غير محفوظة على الترجمة. هل تريد فتح الفيديو الجديد وتجاهلها؟",
     "restoreDraftConfirm": "توجد مسودة محفوظة لهذا الفيديو من {time}. هل تريد استعادتها؟",
-    "draftRestored": "تمت استعادة المسودة"
+    "draftRestored": "تمت استعادة المسودة",
+    "subtitleTrackProperties": "خصائص مسار الترجمة",
+    "subtitleTrackPropertiesHint": "اللغة والاسم والأعلام لملف الترجمة الحالي عند دمجه في الفيديو."
   },
   "video": {
     "playPause": "تشغيل / إيقاف",

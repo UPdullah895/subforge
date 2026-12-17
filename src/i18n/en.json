@@ -1106,7 +1106,9 @@
     "muxAdvanced": "Advanced",
     "confirmReplaceVideo": "You have unsaved subtitle changes. Open the new video and discard them?",
     "restoreDraftConfirm": "A saved draft from {time} was found for this video. Restore it?",
-    "draftRestored": "Draft restored"
+    "draftRestored": "Draft restored",
+    "subtitleTrackProperties": "Subtitle track properties",
+    "subtitleTrackPropertiesHint": "Language, name and flags for the current subtitle file when it is merged into the video."
   },
   "video": {
     "playPause": "Play / Pause",
